@@ -12,7 +12,7 @@
   "concurrency": 4,
   "timeoutMS": 20000,
   "fileLogLevel": "info",
-  "ignorePatterns": [".tau", "dist", "coverage", "CHANGELOG.md"],
+  "ignorePatterns": [".tau", ".stryker", "dist", "coverage", "CHANGELOG.md"],
   "tempDirName": ".stryker-tmp",
   "cleanTempDir": true
 }

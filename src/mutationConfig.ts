@@ -75,10 +75,10 @@ export const withSharedDefaults = (config: StrykerConfig): StrykerConfig => ({
   timeoutFactor: projectValueOr(config.timeoutFactor, defaultTimeoutFactor),
   dryRunTimeoutMinutes: projectValueOr(config.dryRunTimeoutMinutes, defaultDryRunTimeoutMinutes),
   fileLogLevel: projectValueOr(config.fileLogLevel, 'off'),
-  tempDirName: projectValueOr(config.tempDirName, '.tau/stryker-tmp'),
+  tempDirName: projectValueOr(config.tempDirName, '.stryker/tmp'),
   cleanTempDir: projectValueOr(config.cleanTempDir, true),
   incremental: projectValueOr(config.incremental, true),
-  incrementalFile: projectValueOr(config.incrementalFile, '.tau/stryker-incremental.json'),
+  incrementalFile: projectValueOr(config.incrementalFile, '.stryker/incremental.json'),
   coverageAnalysis: projectValueOr(config.coverageAnalysis, 'perTest'),
 });
 

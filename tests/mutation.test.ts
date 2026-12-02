@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -321,6 +322,9 @@ it('returns a number', () => expect(typeof increment(1)).toBe('number'));
         'src/a/value.ts:1 ArithmeticOperator true',
         'src/b/value.ts:1 ArithmeticOperator true',
       ]);
+
+      expect(existsSync(join(repository, '.stryker/incremental.json'))).toBe(true);
+      expect(existsSync(join(repository, '.tau'))).toBe(false);
 
       commitAll(repository);
 
