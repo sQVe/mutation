@@ -121,10 +121,10 @@ const sharedRunDefaults = [
   { key: 'timeoutFactor', value: 4, projectValue: 2 },
   { key: 'dryRunTimeoutMinutes', value: 20, projectValue: 1 },
   { key: 'fileLogLevel', value: 'off', projectValue: 'trace' },
-  { key: 'tempDirName', value: '.tau/stryker-tmp', projectValue: '.stryker-tmp' },
+  { key: 'tempDirName', value: '.stryker/tmp', projectValue: '.stryker-tmp' },
   { key: 'cleanTempDir', value: true, projectValue: false },
   { key: 'incremental', value: true, projectValue: false },
-  { key: 'incrementalFile', value: '.tau/stryker-incremental.json', projectValue: 'i.json' },
+  { key: 'incrementalFile', value: '.stryker/incremental.json', projectValue: 'i.json' },
   { key: 'coverageAnalysis', value: 'perTest', projectValue: 'all' },
 ] as const satisfies readonly {
   key: keyof StrykerConfig;

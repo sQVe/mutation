@@ -71,10 +71,10 @@ to lists you set. For every other key, a value you set wins.
 | `timeoutFactor`        | `4`.                                                                            |
 | `dryRunTimeoutMinutes` | `20`.                                                                           |
 | `fileLogLevel`         | `'off'`.                                                                        |
-| `tempDirName`          | `.tau/stryker-tmp`.                                                             |
+| `tempDirName`          | `.stryker/tmp`.                                                                 |
 | `cleanTempDir`         | `true`.                                                                         |
 | `incremental`          | `true`.                                                                         |
-| `incrementalFile`      | `.tau/stryker-incremental.json`.                                                |
+| `incrementalFile`      | `.stryker/incremental.json`.                                                    |
 | `coverageAnalysis`     | `perTest`.                                                                      |
 
 The `concurrency` default gives Stryker a quarter of the CPU count to work with. On a 32 core
@@ -82,7 +82,8 @@ machine that is 8 workers, against the 31 of Stryker's own `cpuCount - 1` defaul
 the number between its test runners and its checkers. A `concurrency` value in your config wins, so
 a CI job can set its own value in the config it uses, such as the one `--config` names.
 
-The temp directory and the incremental file live under `.tau/`, so ignore that folder in Git.
+The temp directory and the incremental file live under `.stryker/`, so ignore that folder in Git.
+Stryker leaves both out of its sandbox and out of the files it mutates.
 
 The ignorer is also an export, `@sqve/mutation/ignorer`. It skips the string mutants of:
 
