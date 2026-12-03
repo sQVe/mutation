@@ -397,17 +397,17 @@ describe('buildMutationReport with false survivors', () => {
   });
 });
 
-describe('buildMutationReport with merged runs', () => {
-  const runOf = (path: string): StrykerReport => ({
-    config: { testRunner: 'vitest' },
-    files: { [path]: { mutants: [mutant({ static: true, testsCompleted: 1 })] } },
-    testFiles: { [`${path}.test.ts`]: { tests: [{ id: '0', name: 'only test' }] } },
-  });
+const staticRunOf = (path: string): StrykerReport => ({
+  config: { testRunner: 'vitest' },
+  files: { [path]: { mutants: [mutant({ static: true, testsCompleted: 1 })] } },
+  testFiles: { [`${path}.test.ts`]: { tests: [{ id: '0', name: 'only test' }] } },
+});
 
+describe('buildMutationReport with merged runs', () => {
   it('compares a static survivor with the tests of its own run', () => {
     const merged = mergeStrykerReports([
-      withPlannedTests(runOf('a/a.ts')),
-      withPlannedTests(runOf('b/b.ts')),
+      withPlannedTests(staticRunOf('a/a.ts')),
+      withPlannedTests(staticRunOf('b/b.ts')),
     ]);
 
     const { report, exitCode } = buildMutationReport({
@@ -423,7 +423,7 @@ describe('buildMutationReport with merged runs', () => {
   });
 
   it('records the covering tests of a run on its static mutants', () => {
-    const run = runOf('a/a.ts');
+    const run = staticRunOf('a/a.ts');
 
     expect(withPlannedTests(run).files['a/a.ts']?.mutants[0]?.plannedTests).toBe(1);
   });
@@ -434,7 +434,7 @@ describe('buildMutationReport with merged runs', () => {
   ])(
     'reports a Vitest static survivor as $survivors survivor with vitest.related $related',
     ({ related, survivors, falseSurvivors }) => {
-      const run = runOf('a/a.ts');
+      const run = staticRunOf('a/a.ts');
       const facts = withTestCount(factsOf({}), 3);
 
       facts.stryker = {
@@ -606,17 +606,17 @@ describe('failedMutationReport', () => {
   });
 });
 
-describe('mergeStrykerReports', () => {
-  const runOf = (path: string, testFile: string, id: string): StrykerReport => ({
-    config: { testRunner: 'vitest' },
-    files: { [path]: { mutants: [mutant({ status: 'Killed', coveredBy: [id], killedBy: [id] })] } },
-    testFiles: { [testFile]: { tests: [{ id, name: `test ${testFile}` }] } },
-  });
+const killedRunOf = (path: string, testFile: string, id: string): StrykerReport => ({
+  config: { testRunner: 'vitest' },
+  files: { [path]: { mutants: [mutant({ status: 'Killed', coveredBy: [id], killedBy: [id] })] } },
+  testFiles: { [testFile]: { tests: [{ id, name: `test ${testFile}` }] } },
+});
 
+describe('mergeStrykerReports', () => {
   it('keeps every file and test file and gives the ids of each run a prefix', () => {
     const merged = mergeStrykerReports([
-      runOf('a.ts', 'a.test.ts', '0'),
-      runOf('b.ts', 'b.test.ts', '0'),
+      killedRunOf('a.ts', 'a.test.ts', '0'),
+      killedRunOf('b.ts', 'b.test.ts', '0'),
     ]);
 
     expect(Object.keys(merged.files)).toEqual(['a.ts', 'b.ts']);
@@ -631,7 +631,7 @@ describe('mergeStrykerReports', () => {
   });
 
   it('leaves the ids of a single report as they are', () => {
-    const merged = mergeStrykerReports([runOf('a.ts', 'a.test.ts', '7')]);
+    const merged = mergeStrykerReports([killedRunOf('a.ts', 'a.test.ts', '7')]);
 
     expect(merged.files['a.ts']?.mutants[0]).toMatchObject({ coveredBy: ['7'], killedBy: ['7'] });
   });
