@@ -18,9 +18,17 @@ fails.
 
 Stryker's workers inherit the environment, and Node reads these variables on each `os.tmpdir()`
 call, so the tests' folders land inside the command's folder. Setting all three covers POSIX, which
-reads `TMPDIR`, and Windows, which reads `TEMP` or `TMP`. A test may take away permissions inside
-its folder, so removal gives the owner's permissions back to each folder when the first attempt
-fails. It never follows symbolic links out of the folder.
+reads `TMPDIR`, and Windows, which reads `TEMP` or `TMP`. The path is absolute, because workers run
+in Stryker's sandbox and would resolve a relative path from there.
+
+A test may change the folder before it is killed, so removal expects anything:
+
+- It gives the owner's permissions back to each folder inside, because a test may lock one.
+- It never follows a symbolic link, at the top or inside, so it cannot change anything outside the
+  folder.
+- It treats a folder that is already gone as removed.
+- When removal still fails, the command names the folder on stderr and keeps the Stryker report or
+  error. A leftover folder costs disk space, while a lost report costs the whole run.
 
 ## Consequences
 
@@ -33,6 +41,7 @@ fails. It never follows symbolic links out of the folder.
 
 - Tests see a different `os.tmpdir()` during a mutation run than in a normal test run.
 - If the command itself is killed, the folder stays.
+- A folder that removal cannot delete stays, and only a line on stderr reports it.
 
 ## Alternatives considered
 

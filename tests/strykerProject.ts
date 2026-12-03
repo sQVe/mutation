@@ -13,9 +13,12 @@ export interface StrykerResponse {
   rawReport?: string;
   // Loads the generated Vitest config the way Vitest would and records the result.
   loadVitestConfig?: boolean;
-  // Leaves a folder in the temporary folder that Stryker sees, the way a killed test does. A locked
-  // folder holds a subfolder without permissions. Removed deletes the temporary folder itself.
-  leaveTemporaryFolder?: 'open' | 'locked' | 'removed';
+  // Changes the temporary folder that Stryker sees, the way a killed test may:
+  // - open leaves a folder in it, and locked leaves one that holds a subfolder without permissions;
+  // - removed deletes the temporary folder itself;
+  // - linked replaces it with a link to the folder `outside` in the project, mode 755;
+  // - lockedParent takes write permission away from the folder that holds it.
+  leaveTemporaryFolder?: 'open' | 'locked' | 'removed' | 'linked' | 'lockedParent';
 }
 
 export interface ReceivedConfig {
@@ -59,9 +62,9 @@ export const reportOf = (files: Record<string, Mutant[]>): StrykerReport => {
   return { files: Object.fromEntries(fileEntries) };
 };
 
-const strykerStub = `import { appendFileSync, chmodSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+const strykerStub = `import { appendFileSync, chmodSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const config = JSON.parse(readFileSync(process.argv[3], 'utf8'));
@@ -82,8 +85,25 @@ const { TMPDIR, TMP, TEMP } = process.env;
 const temporaryEnvironment = { TMPDIR, TMP, TEMP };
 const call = { configPath: process.argv[3], cwd: process.cwd(), config, stdio, temporaryEnvironment };
 
+const changesTemporaryFolderItself = ['removed', 'linked', 'lockedParent'].includes(
+  response.leaveTemporaryFolder,
+);
+
+// Never delete or lock the shared temporary folder when the command did not pass its own.
+if (changesTemporaryFolderItself && !basename(tmpdir()).startsWith('mutation-tests-')) {
+  console.error(\`refusing to change \${tmpdir()}, which is not a mutation-tests- folder\`);
+  process.exit(70);
+}
+
 if (response.leaveTemporaryFolder === 'removed') {
   rmSync(tmpdir(), { recursive: true });
+} else if (response.leaveTemporaryFolder === 'linked') {
+  mkdirSync('outside/sub', { recursive: true });
+  chmodSync('outside', 0o755);
+  rmSync(tmpdir(), { recursive: true });
+  symlinkSync(resolve('outside'), tmpdir());
+} else if (response.leaveTemporaryFolder === 'lockedParent') {
+  chmodSync(dirname(tmpdir()), 0o500);
 } else if (response.leaveTemporaryFolder !== undefined) {
   call.leftFolder = mkdtempSync(join(tmpdir(), 'stryker-stub-'));
 

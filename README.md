@@ -58,7 +58,8 @@ directory.
 
 Each Stryker run gets its own temporary folder as `TMPDIR`, `TMP`, and `TEMP`, and the command
 removes it after the run. Folders that tests create in `os.tmpdir()` go there, so they are removed
-even when Stryker kills a test that hangs.
+even when Stryker kills a test that hangs. If the command cannot remove the folder, it names the
+folder on stderr and still writes the report.
 
 ## Defaults
 

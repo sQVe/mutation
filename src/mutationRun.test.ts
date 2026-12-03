@@ -1,7 +1,18 @@
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
@@ -115,6 +126,36 @@ const removeLeftFolderAfterTest = (call: StrykerCall | undefined) => {
     await chmod(join(call.leftFolder, 'locked'), 0o700).catch(() => undefined);
     await rm(call.leftFolder, { recursive: true, force: true });
   });
+};
+
+// Creates a folder for the command's own TMPDIR, so a test can lock it without touching /tmp.
+const commandTemporaryParent = async () => {
+  const parent = await mkdtemp(join(tmpdir(), 'mutation-parent-'));
+
+  onTestFinished(async () => {
+    vi.unstubAllEnvs();
+    await chmod(parent, 0o700);
+    await rm(parent, { recursive: true, force: true });
+  });
+
+  return parent;
+};
+
+// Records what the command writes to stderr instead of printing it.
+const recordStderr = (): string[] => {
+  const written: string[] = [];
+
+  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+    written.push(String(chunk));
+
+    return true;
+  });
+
+  onTestFinished(() => {
+    stderr.mockRestore();
+  });
+
+  return written;
 };
 
 describe('runStrykerReport', () => {
@@ -329,16 +370,18 @@ describe('runStrykerReport', () => {
     expect(existsSync(dirname(call?.leftFolder ?? ''))).toBe(false);
   });
 
-  it('returns the report when a test removed the temporary folder', async () => {
+  it('returns the report and reports nothing when a test removed the temporary folder', async () => {
     const report = reportOf({ 'src/a.ts': [mutantAt(1)] });
 
     const project = await createStrykerProject(onTestFinished, {}, [
       { report, leaveTemporaryFolder: 'removed' },
     ]);
 
+    const written = recordStderr();
     const result = runStrykerReport(runOf(project.root));
 
     expect(result.files['src/a.ts']?.mutants).toHaveLength(1);
+    expect(written.join('')).not.toContain('Could not remove');
   });
 
   it('keeps the Stryker failure when a test removed the temporary folder', async () => {
@@ -347,6 +390,60 @@ describe('runStrykerReport', () => {
     ]);
 
     expect(() => runStrykerReport(runOf(project.root))).toThrow(/status 1/);
+  });
+
+  it('changes nothing outside the temporary folder when a test replaced it with a link', async () => {
+    const project = await createStrykerProject(onTestFinished, {}, [
+      { report: reportOf({}), leaveTemporaryFolder: 'linked' },
+    ]);
+
+    runStrykerReport(runOf(project.root));
+
+    const [call] = await project.calls();
+    const outside = await stat(join(project.root, 'outside'));
+
+    expect(outside.mode & 0o777).toBe(0o755);
+    expect(existsSync(join(project.root, 'outside/sub'))).toBe(true);
+    await expect(lstat(call?.temporaryEnvironment.TMPDIR ?? '')).rejects.toThrow(/ENOENT/);
+  });
+
+  it('gives Stryker an absolute temporary folder when TMPDIR is relative', async () => {
+    const project = await createStrykerProject(onTestFinished, {}, [
+      { report: reportOf({}), leaveTemporaryFolder: 'open' },
+    ]);
+
+    const parent = await commandTemporaryParent();
+
+    vi.stubEnv('TMPDIR', relative(process.cwd(), parent));
+
+    runStrykerReport(runOf(project.root));
+
+    const [call] = await project.calls();
+
+    expect(dirname(call?.temporaryEnvironment.TMPDIR ?? '')).toBe(parent);
+    expect(await readdir(parent)).toEqual([]);
+  });
+
+  it('returns the report and names the folder on stderr when removal fails', async () => {
+    const report = reportOf({ 'src/a.ts': [mutantAt(1)] });
+
+    const project = await createStrykerProject(onTestFinished, {}, [
+      { report, leaveTemporaryFolder: 'lockedParent' },
+    ]);
+
+    const parent = await commandTemporaryParent();
+
+    vi.stubEnv('TMPDIR', parent);
+
+    const written = recordStderr();
+    const result = runStrykerReport(runOf(project.root));
+    const [call] = await project.calls();
+
+    expect(result.files['src/a.ts']?.mutants).toHaveLength(1);
+
+    expect(written.join('')).toContain(
+      `Could not remove the temporary folder ${call?.temporaryEnvironment.TMPDIR}`,
+    );
   });
 
   it('removes a temporary folder in which a test locked a subfolder', async () => {

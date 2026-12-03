@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -15,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 
 import { z } from 'zod';
 
+import { errorMessageOf } from './errorMessage.ts';
 import {
   assertFolderRunner,
   configWithTestFiles,
@@ -152,21 +154,41 @@ const restoreFolderPermissions = (folder: string): void => {
   }
 };
 
-// A test may also remove the temporary folder itself.
-const removeTestTemporaryFolder = (folder: string): void => {
-  if (!existsSync(folder)) {
+// A test may also remove the temporary folder, or replace it with a link. A link is removed
+// without following it.
+const removeFolderTree = (folder: string): void => {
+  const status = lstatSync(folder, { throwIfNoEntry: false });
+
+  if (status === undefined) {
     return;
   }
 
-  restoreFolderPermissions(folder);
+  if (status.isDirectory()) {
+    restoreFolderPermissions(folder);
+  }
+
   rmSync(folder, { recursive: true });
 };
+
+// A failed removal must not replace the Stryker report or its error, so it is only reported.
+const removeTemporaryFolder = (folder: string): void => {
+  try {
+    removeFolderTree(folder);
+  } catch (error) {
+    process.stderr.write(
+      `Could not remove the temporary folder ${folder}: ${errorMessageOf(error)}\n`,
+    );
+  }
+};
+
+// Workers resolve a relative path from their own sandbox, so the folder path is absolute.
+const createTemporaryFolder = (prefix: string): string => mkdtempSync(resolve(tmpdir(), prefix));
 
 // When Stryker kills a test worker, the test's own cleanup does not run. The workers inherit this
 // temporary folder, and the run removes it afterwards. Node reads TMPDIR on POSIX and TEMP or TMP
 // on Windows.
 const spawnStrykerWithTemporaryFolder = (root: string, configPath: string) => {
-  const temporaryFolder = mkdtempSync(join(tmpdir(), 'mutation-tests-'));
+  const temporaryFolder = createTemporaryFolder('mutation-tests-');
 
   const temporaryVariables = {
     TMPDIR: temporaryFolder,
@@ -184,7 +206,7 @@ const spawnStrykerWithTemporaryFolder = (root: string, configPath: string) => {
       stdio: ['ignore', 2, 2],
     });
   } finally {
-    removeTestTemporaryFolder(temporaryFolder);
+    removeTemporaryFolder(temporaryFolder);
   }
 };
 
@@ -307,7 +329,7 @@ const runPerFolder = (run: StrykerRun, directory: string) => {
 };
 
 export const runStrykerReport = (run: StrykerRun): StrykerReport => {
-  const directory = mkdtempSync(join(tmpdir(), 'mutation-'));
+  const directory = createTemporaryFolder('mutation-');
 
   try {
     if (run.sameFolderTests) {
@@ -316,6 +338,6 @@ export const runStrykerReport = (run: StrykerRun): StrykerReport => {
 
     return runStryker(run.root, directory, '0', run.config, run.scopes, run.mode);
   } finally {
-    rmSync(directory, { recursive: true, force: true });
+    removeTemporaryFolder(directory);
   }
 };
