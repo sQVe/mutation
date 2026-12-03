@@ -26,6 +26,8 @@ the commit in its row.
 
 ## Index
 
+- [0001: Give Stryker a temporary folder outside its sandbox](./0001-test-temporary-folder.md)
+
 ## Retired
 
 | ADR | Title | Replaced by | Last commit |

@@ -13,6 +13,9 @@ export interface StrykerResponse {
   rawReport?: string;
   // Loads the generated Vitest config the way Vitest would and records the result.
   loadVitestConfig?: boolean;
+  // Leaves a folder in the temporary folder that Stryker sees, the way a killed test does. A locked
+  // folder holds a subfolder without permissions.
+  leaveTemporaryFolder?: 'open' | 'locked';
 }
 
 export interface ReceivedConfig {
@@ -28,6 +31,8 @@ export interface StrykerCall {
   config: ReceivedConfig;
   stdio: { inputIsClosed: boolean; outputIsError: boolean };
   vitestConfig?: Record<string, unknown>;
+  leftFolder?: string;
+  temporaryEnvironment: { TMPDIR?: string; TMP?: string; TEMP?: string };
 }
 
 // A Git repository with a stand-in `@stryker-mutator/core` that the project resolves. The first
@@ -54,7 +59,9 @@ export const reportOf = (files: Record<string, Mutant[]>): StrykerReport => {
   return { files: Object.fromEntries(fileEntries) };
 };
 
-const strykerStub = `import { appendFileSync, existsSync, fstatSync, readFileSync, writeFileSync } from 'node:fs';
+const strykerStub = `import { appendFileSync, chmodSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const config = JSON.parse(readFileSync(process.argv[3], 'utf8'));
@@ -71,7 +78,19 @@ const stdio = {
   outputIsError: outputStatus.dev === errorStatus.dev && outputStatus.ino === errorStatus.ino,
 };
 
-const call = { configPath: process.argv[3], cwd: process.cwd(), config, stdio };
+const { TMPDIR, TMP, TEMP } = process.env;
+const temporaryEnvironment = { TMPDIR, TMP, TEMP };
+const call = { configPath: process.argv[3], cwd: process.cwd(), config, stdio, temporaryEnvironment };
+
+if (response.leaveTemporaryFolder !== undefined) {
+  call.leftFolder = mkdtempSync(join(tmpdir(), 'stryker-stub-'));
+
+  if (response.leaveTemporaryFolder === 'locked') {
+    mkdirSync(join(call.leftFolder, 'locked/inner'), { recursive: true });
+    writeFileSync(join(call.leftFolder, 'locked/inner/file'), '');
+    chmodSync(join(call.leftFolder, 'locked'), 0);
+  }
+}
 
 if (process.argv[2] !== 'run') {
   process.exit(64);

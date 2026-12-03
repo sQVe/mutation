@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -104,6 +104,18 @@ const reportWithConfig = (config: Record<string, unknown>) =>
 
 const reportWithTestFiles = (testFiles: unknown) =>
   JSON.stringify({ files: { 'src/a.ts': { mutants: [mutantAt(1)] } }, testFiles });
+
+// Removes a folder that the stand-in Stryker left, in case the run under test kept it.
+const removeLeftFolderAfterTest = (call: StrykerCall | undefined) => {
+  onTestFinished(async () => {
+    if (call?.leftFolder === undefined || !existsSync(call.leftFolder)) {
+      return;
+    }
+
+    await chmod(join(call.leftFolder, 'locked'), 0o700).catch(() => undefined);
+    await rm(call.leftFolder, { recursive: true, force: true });
+  });
+};
 
 describe('runStrykerReport', () => {
   it('returns the report that Stryker wrote', async () => {
@@ -270,6 +282,66 @@ describe('runStrykerReport', () => {
 
     expect(call).toBeDefined();
     expect(existsSync(temporaryDirectoryOf(call))).toBe(false);
+  });
+
+  it('gives Stryker its own temporary folder in TMPDIR, TMP and TEMP', async () => {
+    const project = await createStrykerProject(onTestFinished, {}, [
+      { report: reportOf({}), leaveTemporaryFolder: 'open' },
+    ]);
+
+    runStrykerReport(runOf(project.root));
+
+    const [call] = await project.calls();
+
+    removeLeftFolderAfterTest(call);
+
+    const strykerTemporaryFolder = dirname(call?.leftFolder ?? '');
+
+    expect(strykerTemporaryFolder).not.toBe(await realpath(tmpdir()));
+    expect(strykerTemporaryFolder).not.toBe(tmpdir());
+
+    expect(call?.temporaryEnvironment).toEqual({
+      TMPDIR: strykerTemporaryFolder,
+      TMP: strykerTemporaryFolder,
+      TEMP: strykerTemporaryFolder,
+    });
+  });
+
+  it.each([
+    { outcome: 'a run', response: { report: reportOf({}) } },
+    { outcome: 'a failed run', response: { status: 1 } },
+  ])('removes what tests left in the temporary folder after $outcome', async ({ response }) => {
+    const project = await createStrykerProject(onTestFinished, {}, [
+      { ...response, leaveTemporaryFolder: 'open' },
+    ]);
+
+    try {
+      runStrykerReport(runOf(project.root));
+    } catch {
+      // A failed run throws. The folder must go either way.
+    }
+
+    const [call] = await project.calls();
+
+    removeLeftFolderAfterTest(call);
+
+    expect(call?.leftFolder).toBeDefined();
+    expect(existsSync(dirname(call?.leftFolder ?? ''))).toBe(false);
+  });
+
+  it('removes a temporary folder in which a test locked a subfolder', async () => {
+    const project = await createStrykerProject(onTestFinished, {}, [
+      { report: reportOf({}), leaveTemporaryFolder: 'locked' },
+    ]);
+
+    runStrykerReport(runOf(project.root));
+
+    const [call] = await project.calls();
+
+    removeLeftFolderAfterTest(call);
+
+    expect(call?.leftFolder).toBeDefined();
+    expect(existsSync(dirname(call?.leftFolder ?? ''))).toBe(false);
   });
 });
 

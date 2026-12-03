@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -130,6 +138,51 @@ const parseReport = (reportPath: string): StrykerReport => {
   return withPlannedTests(parsed.data as StrykerReport);
 };
 
+const ownerCanReadWriteAndOpen = 0o700;
+
+// A test may take away its own permissions inside a folder. Gives them back so that removal can
+// read and empty every folder. Does not follow symbolic links out of the folder.
+const restoreFolderPermissions = (folder: string): void => {
+  chmodSync(folder, ownerCanReadWriteAndOpen);
+
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      restoreFolderPermissions(join(folder, entry.name));
+    }
+  }
+};
+
+const removeTestTemporaryFolder = (folder: string): void => {
+  restoreFolderPermissions(folder);
+  rmSync(folder, { recursive: true });
+};
+
+// When Stryker kills a test worker, the test's own cleanup does not run. The workers inherit this
+// temporary folder, and the run removes it afterwards. Node reads TMPDIR on POSIX and TEMP or TMP
+// on Windows.
+const spawnStrykerWithTemporaryFolder = (root: string, configPath: string) => {
+  const temporaryFolder = mkdtempSync(join(tmpdir(), 'mutation-tests-'));
+
+  const temporaryVariables = {
+    TMPDIR: temporaryFolder,
+    TMP: temporaryFolder,
+    TEMP: temporaryFolder,
+  };
+
+  // oxlint-disable-next-line node/no-process-env -- Stryker needs the rest of the environment as is.
+  const environment = { ...process.env, ...temporaryVariables };
+
+  try {
+    return spawnSync(process.execPath, [strykerBin(root), 'run', configPath], {
+      cwd: root,
+      env: environment,
+      stdio: ['ignore', 2, 2],
+    });
+  } finally {
+    removeTestTemporaryFolder(temporaryFolder);
+  }
+};
+
 const runStryker = (
   root: string,
   directory: string,
@@ -144,10 +197,7 @@ const runStryker = (
 
   writeFileSync(configPath, JSON.stringify(merged, undefined, 2));
 
-  const stryker = spawnSync(process.execPath, [strykerBin(root), 'run', configPath], {
-    cwd: root,
-    stdio: ['ignore', 2, 2],
-  });
+  const stryker = spawnStrykerWithTemporaryFolder(root, configPath);
 
   if (stryker.status !== 0) {
     throw new Error(`Stryker exited with status ${stryker.status}. See its output on stderr.`);
