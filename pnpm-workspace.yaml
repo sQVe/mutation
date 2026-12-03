@@ -1,10 +1,8 @@
-minimumReleaseAgeExclude:
-  - '@sqve/stomme-ts-style@0.4.0'
 overrides:
-  vite: npm:@voidzero-dev/vite-plus-core@0.3.0
+  vite: npm:@voidzero-dev/vite-plus-core@1.6.0
 # Vite+ uses its own version for the Vite-compatible core.
 peerDependencyRules:
   allowedVersions:
-    vite: 0.3.0
+    vite: 1.6.0
     # The Bun runner declares typescript <7. Bun and Node run it with TypeScript 7.
     typescript: 7.0.2

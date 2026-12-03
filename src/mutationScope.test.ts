@@ -585,31 +585,31 @@ describe('changedScope with a no-newline marker', () => {
   });
 });
 
+const changeOf = async (names: string[], edit?: (root: string) => Promise<void>) => {
+  const root = await createTemporaryRepository(onTestFinished);
+
+  const git = async (...args: string[]) =>
+    (await promisify(execFile)('git', args, { cwd: root })).stdout;
+
+  await mkdir(join(root, 'lib'));
+
+  for (const name of names) {
+    await writeFile(join(root, 'lib', name), 'a\n');
+  }
+
+  await git('add', '.');
+  await git('commit', '--quiet', '-m', 'base');
+
+  for (const name of names) {
+    await writeFile(join(root, 'lib', name), 'b\n');
+  }
+
+  await edit?.(root);
+
+  return changedScope(await git(...changedLinesDiffArguments('HEAD')), [], isProduction);
+};
+
 describe('changedScope with awkward diffs', () => {
-  const changeOf = async (names: string[], edit?: (root: string) => Promise<void>) => {
-    const root = await createTemporaryRepository(onTestFinished);
-
-    const git = async (...args: string[]) =>
-      (await promisify(execFile)('git', args, { cwd: root })).stdout;
-
-    await mkdir(join(root, 'lib'));
-
-    for (const name of names) {
-      await writeFile(join(root, 'lib', name), 'a\n');
-    }
-
-    await git('add', '.');
-    await git('commit', '--quiet', '-m', 'base');
-
-    for (const name of names) {
-      await writeFile(join(root, 'lib', name), 'b\n');
-    }
-
-    await edit?.(root);
-
-    return changedScope(await git(...changedLinesDiffArguments('HEAD')), [], isProduction);
-  };
-
   it('keeps a path with a carriage return and a path with an emoji', async () => {
     const scope = await changeOf(['a\rb.ts', 'smile😀.ts']);
 

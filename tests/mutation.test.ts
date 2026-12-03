@@ -214,18 +214,18 @@ const unrelatedTest = `import { expect, it } from 'vitest';
 it('runs', () => expect(1).toBe(1));
 `;
 
-describe('mutation changed on one tracked file', () => {
-  const trackedProject = (name: string, testSource = importingTest(name), extraConfig = {}) =>
-    createProject(
-      { ...baseConfig, ...runnerConfig.vitest, ...extraConfig },
-      {
-        'vitest.config.ts': vitestConfig,
-        'settings.ts': settings,
-        [`src/${name}`]: sources,
-        'src/math.test.ts': testSource,
-      },
-    );
+const trackedProject = (name: string, testSource = importingTest(name), extraConfig = {}) =>
+  createProject(
+    { ...baseConfig, ...runnerConfig.vitest, ...extraConfig },
+    {
+      'vitest.config.ts': vitestConfig,
+      'settings.ts': settings,
+      [`src/${name}`]: sources,
+      'src/math.test.ts': testSource,
+    },
+  );
 
+describe('mutation changed on one tracked file', () => {
   it(
     `reports the whole survivor record of a changed line. ${stryker}`,
     async () => {

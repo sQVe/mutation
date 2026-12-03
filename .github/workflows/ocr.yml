@@ -1,0 +1,14 @@
+name: OCR
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+jobs:
+  review:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: sQVe/stomme/.github/workflows/ocr-review.yml@3c2db602560abf3285657f992ef339bcbb51a94a # v0.2.14
+    secrets:
+      model-token: ${{ secrets.MORPH_API_KEY }}
