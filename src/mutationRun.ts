@@ -152,7 +152,12 @@ const restoreFolderPermissions = (folder: string): void => {
   }
 };
 
+// A test may also remove the temporary folder itself.
 const removeTestTemporaryFolder = (folder: string): void => {
+  if (!existsSync(folder)) {
+    return;
+  }
+
   restoreFolderPermissions(folder);
   rmSync(folder, { recursive: true });
 };

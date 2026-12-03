@@ -329,6 +329,26 @@ describe('runStrykerReport', () => {
     expect(existsSync(dirname(call?.leftFolder ?? ''))).toBe(false);
   });
 
+  it('returns the report when a test removed the temporary folder', async () => {
+    const report = reportOf({ 'src/a.ts': [mutantAt(1)] });
+
+    const project = await createStrykerProject(onTestFinished, {}, [
+      { report, leaveTemporaryFolder: 'removed' },
+    ]);
+
+    const result = runStrykerReport(runOf(project.root));
+
+    expect(result.files['src/a.ts']?.mutants).toHaveLength(1);
+  });
+
+  it('keeps the Stryker failure when a test removed the temporary folder', async () => {
+    const project = await createStrykerProject(onTestFinished, {}, [
+      { status: 1, leaveTemporaryFolder: 'removed' },
+    ]);
+
+    expect(() => runStrykerReport(runOf(project.root))).toThrow(/status 1/);
+  });
+
   it('removes a temporary folder in which a test locked a subfolder', async () => {
     const project = await createStrykerProject(onTestFinished, {}, [
       { report: reportOf({}), leaveTemporaryFolder: 'locked' },

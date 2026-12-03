@@ -14,8 +14,8 @@ export interface StrykerResponse {
   // Loads the generated Vitest config the way Vitest would and records the result.
   loadVitestConfig?: boolean;
   // Leaves a folder in the temporary folder that Stryker sees, the way a killed test does. A locked
-  // folder holds a subfolder without permissions.
-  leaveTemporaryFolder?: 'open' | 'locked';
+  // folder holds a subfolder without permissions. Removed deletes the temporary folder itself.
+  leaveTemporaryFolder?: 'open' | 'locked' | 'removed';
 }
 
 export interface ReceivedConfig {
@@ -59,7 +59,7 @@ export const reportOf = (files: Record<string, Mutant[]>): StrykerReport => {
   return { files: Object.fromEntries(fileEntries) };
 };
 
-const strykerStub = `import { appendFileSync, chmodSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+const strykerStub = `import { appendFileSync, chmodSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -82,7 +82,9 @@ const { TMPDIR, TMP, TEMP } = process.env;
 const temporaryEnvironment = { TMPDIR, TMP, TEMP };
 const call = { configPath: process.argv[3], cwd: process.cwd(), config, stdio, temporaryEnvironment };
 
-if (response.leaveTemporaryFolder !== undefined) {
+if (response.leaveTemporaryFolder === 'removed') {
+  rmSync(tmpdir(), { recursive: true });
+} else if (response.leaveTemporaryFolder !== undefined) {
   call.leftFolder = mkdtempSync(join(tmpdir(), 'stryker-stub-'));
 
   if (response.leaveTemporaryFolder === 'locked') {
