@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -7,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 
 import { z } from 'zod';
 
+import { errorMessageOf } from './errorMessage.ts';
 import {
   assertFolderRunner,
   configWithTestFiles,
@@ -130,6 +140,76 @@ const parseReport = (reportPath: string): StrykerReport => {
   return withPlannedTests(parsed.data as StrykerReport);
 };
 
+const ownerCanReadWriteAndOpen = 0o700;
+
+// A test may take away its own permissions inside a folder. Gives them back so that removal can
+// read and empty every folder. Does not follow symbolic links out of the folder.
+const restoreFolderPermissions = (folder: string): void => {
+  chmodSync(folder, ownerCanReadWriteAndOpen);
+
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      restoreFolderPermissions(join(folder, entry.name));
+    }
+  }
+};
+
+// A test may also remove the temporary folder, or replace it with a link. A link is removed
+// without following it.
+const removeFolderTree = (folder: string): void => {
+  const status = lstatSync(folder, { throwIfNoEntry: false });
+
+  if (status === undefined) {
+    return;
+  }
+
+  if (status.isDirectory()) {
+    restoreFolderPermissions(folder);
+  }
+
+  rmSync(folder, { recursive: true });
+};
+
+// A failed removal must not replace the Stryker report or its error, so it is only reported.
+const removeTemporaryFolder = (folder: string): void => {
+  try {
+    removeFolderTree(folder);
+  } catch (error) {
+    process.stderr.write(
+      `Could not remove the temporary folder ${folder}: ${errorMessageOf(error)}\n`,
+    );
+  }
+};
+
+// Workers resolve a relative path from their own sandbox, so the folder path is absolute.
+const createTemporaryFolder = (prefix: string): string => mkdtempSync(resolve(tmpdir(), prefix));
+
+// When Stryker kills a test worker, the test's own cleanup does not run. The workers inherit this
+// temporary folder, and the run removes it afterwards. Node reads TMPDIR on POSIX and TEMP or TMP
+// on Windows.
+const spawnStrykerWithTemporaryFolder = (root: string, configPath: string) => {
+  const temporaryFolder = createTemporaryFolder('mutation-tests-');
+
+  const temporaryVariables = {
+    TMPDIR: temporaryFolder,
+    TMP: temporaryFolder,
+    TEMP: temporaryFolder,
+  };
+
+  // oxlint-disable-next-line node/no-process-env -- Stryker needs the rest of the environment as is.
+  const environment = { ...process.env, ...temporaryVariables };
+
+  try {
+    return spawnSync(process.execPath, [strykerBin(root), 'run', configPath], {
+      cwd: root,
+      env: environment,
+      stdio: ['ignore', 2, 2],
+    });
+  } finally {
+    removeTemporaryFolder(temporaryFolder);
+  }
+};
+
 const runStryker = (
   root: string,
   directory: string,
@@ -144,10 +224,7 @@ const runStryker = (
 
   writeFileSync(configPath, JSON.stringify(merged, undefined, 2));
 
-  const stryker = spawnSync(process.execPath, [strykerBin(root), 'run', configPath], {
-    cwd: root,
-    stdio: ['ignore', 2, 2],
-  });
+  const stryker = spawnStrykerWithTemporaryFolder(root, configPath);
 
   if (stryker.status !== 0) {
     throw new Error(`Stryker exited with status ${stryker.status}. See its output on stderr.`);
@@ -252,7 +329,7 @@ const runPerFolder = (run: StrykerRun, directory: string) => {
 };
 
 export const runStrykerReport = (run: StrykerRun): StrykerReport => {
-  const directory = mkdtempSync(join(tmpdir(), 'mutation-'));
+  const directory = createTemporaryFolder('mutation-');
 
   try {
     if (run.sameFolderTests) {
@@ -261,6 +338,6 @@ export const runStrykerReport = (run: StrykerRun): StrykerReport => {
 
     return runStryker(run.root, directory, '0', run.config, run.scopes, run.mode);
   } finally {
-    rmSync(directory, { recursive: true, force: true });
+    removeTemporaryFolder(directory);
   }
 };

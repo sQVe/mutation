@@ -56,6 +56,11 @@ The command sets `thresholds.break` to `null`, so the report alone decides the e
 replaces `mutate` with the computed ranges and writes Stryker's JSON report to a temporary
 directory.
 
+Each Stryker run gets its own temporary folder as `TMPDIR`, `TMP`, and `TEMP`, and the command
+removes it after the run. Folders that tests create in `os.tmpdir()` go there, so they are removed
+even when Stryker kills a test that hangs. If the command cannot remove the folder, it names the
+folder on stderr and still writes the report.
+
 ## Defaults
 
 The command applies these defaults to your config. It always adds the ignorer and its plugin, even
