@@ -2,7 +2,7 @@
 
 **Date**: 2026-11-15\
 **Status**: Accepted\
-**Related**: [ADR 0006 (Side effects as records of functions)](./0006-side-effect-records.md)
+**Related**: [ADR 0006 (Narrow side effects, as records of functions by default)](./0006-side-effect-records.md)
 
 ## Context
 
@@ -19,29 +19,24 @@ table, and tests fake only an I/O boundary.
 
 ### Placement and names
 
-- In Rust, unit tests live in a `#[cfg(test)] mod tests` that the owning file declares. A split
-  source file splits its tests with it.
-- In TypeScript, a unit test sits beside its owner as `<owner>.test.ts` or `<owner><Behavior>.test.ts`.
+- A unit test sits beside its owner as `<owner>.test.ts` or `<owner><Behavior>.test.ts`.
 - Tests that use several modules, or the program from the outside, live in `tests/`. Name them for
-  their owner and behavior. In Rust, keep as few test targets as possible, because each file in
-  `tests/` builds as its own binary.
-- Tests that run real outside processes or sessions are integration tests. Mark them with the
-  language's integration naming, such as `*.integration.test.ts`, so they can run apart.
+  their owner and behavior.
+- Tests that run real outside processes or sessions are integration tests. Use the integration
+  suffix, as in `report.integration.test.ts`, so they can run apart.
 - No test file is named after a campaign or a test technique, such as a mutation round or a fake.
 
 ### One home per behavior
 
-- A decision table holds every case of one decision. In Rust, it is an array walked by a `for` loop
-  with the case name in the assert message.
+- A decision table holds every case of one decision.
 - An adapter test holds one case per outcome kind and its side effects.
 - A shared module's behavior is tested once, in that module, not again through its callers.
 
 ### Fakes and assertions
 
 - Fake the boundary, not the module: a child process, the file system, the clock, or an outside
-  service. Pass fakes through the records of functions of
-  [ADR 0006](./0006-side-effect-records.md).
-- Do not fake pure code, and do not add a trait or interface only so a test can fake it.
+  service. Pass fakes through the effect mechanism of [ADR 0006](./0006-side-effect-records.md).
+- Do not fake pure code, and do not add an interface only so a test can fake it.
 - Assert outcomes. Read a list of calls only when the call is the behavior.
 - When code must refuse, assert the error and that nothing else changed.
 - Do not assert inside a fake whose errors the code may catch. Record the value and assert after the

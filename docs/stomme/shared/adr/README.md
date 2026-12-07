@@ -18,8 +18,9 @@ project only, write it in that project's `docs/adr/`.
 Use a title that names the choice, and state that choice in the first sentence of the Decision
 section. Give each rejected or deferred alternative its own heading under Alternatives considered.
 
-A shared ADR never names a project, a crate, or a capability. Where a project must fill in a value,
-the ADR names the bounded field in `stomme.toml` that holds it.
+A shared ADR never names a project, a package, or a capability. Where a project must fill in a value,
+the ADR names the bounded field in `stomme.toml` that holds it. An ADR that applies only with one
+layer says so in its first sentence, and may name that layer's library.
 
 ## Keeping ADRs current
 
@@ -40,14 +41,15 @@ row.
 
 - [0002: Capability modules with a project-owned import table](./0002-capability-modules.md)
 - [0003: Owner folders, entry files, and file names](./0003-owner-folders-and-file-names.md)
-- [0004: Shared roles, two languages, and framework layers](./0004-roles-languages-and-layers.md)
+- [0004: Shared roles, TypeScript, and framework layers](./0004-roles-languages-and-layers.md)
 
 ### Code
 
-- [0005: Typed results, panics for bugs, and parsing once](./0005-results-and-parse-once.md)
-- [0006: Side effects as records of functions](./0006-side-effect-records.md)
+- [0005: Typed results, throws for bugs, and parsing once](./0005-results-and-parse-once.md)
+- [0006: Narrow side effects, as records of functions by default](./0006-side-effect-records.md)
 - [0008: Drop backwards compatibility by default](./0008-backwards-compatibility.md)
 - [0010: Recorded violations with a stale check and a growth gate](./0010-recorded-violations.md)
+- [0012: Effect for errors and services under the `effect` layer](./0012-effect-mechanism.md)
 
 ### Tests and review
 

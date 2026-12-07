@@ -16,6 +16,8 @@ Follow [ADR 0005](../../shared/adr/0005-results-and-parse-once.md) for results, 
 - A type guard must check every claim its type makes.
 - Brand a primitive only when a concrete signature shows a real risk of mixing values up.
 - Use `satisfies` instead of `as` to check a literal without widening it.
+- Let TypeScript infer return types for internal functions. Annotate a return type only when
+  inference fails or when you can point to a caller that needs the annotated type.
 
 ## Test placement
 

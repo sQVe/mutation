@@ -17,18 +17,22 @@ then become the easy way to clear a survivor, and they hide real test gaps.
 Size limits have the same problem. A hard line limit does not show ownership. It forces splits of
 cohesive files, while a file under the limit can still hold every feature.
 
+Structure has the same problem. A check that matches file names cannot tell a family that needs a
+folder from two files that share a word.
+
 ## Decision
 
 Mutation testing checks the production lines a change touches, and each survivor is advice. Size
-limits are review signals. Neither fails a check, a merge, or a review step on its own.
+limits and structure signals are review signals. None of them fails a check, a merge, or a review
+step on its own.
 
 ### Mutation runs
 
 - Each repository has one mutation command with two modes. Changed mode mutates the lines changed
   since a base ref and every line of untracked files. Audit mode mutates whole files.
 - Both modes print one JSON report, so a local agent and CI read the same result.
-- Rust projects use cargo-mutants and TypeScript projects use StrykerJS. Each repository's tool
-  config names its own mutated files and test runner.
+- Projects use StrykerJS. Each repository's tool config names its own mutated files and test
+  runner.
 - Test code and test helpers are not mutated, because mutating them only weakens the tests.
 - Survivors never fail the command. An error, a failing baseline, or a file left unmutated does, so
   a skipped file never looks like a pass.
@@ -48,9 +52,21 @@ limits are review signals. Neither fails a check, a merge, or a review step on i
 
 - Review a file over 500 lines, a function over 60 lines, a function with more than four parameters,
   and a test file over 1,000 lines.
-- Split by responsibility, not to meet a count. Do not split an exhaustive match only to meet a
+- Split by responsibility, not to meet a count. Do not split an exhaustive `switch` only to meet a
   limit.
 - No check fails on these limits.
+
+### Structure
+
+- When four or more production files in one folder share a noun, review asks whether they form an
+  owner that needs its own folder. Tests and fixtures do not count.
+- A pure decision file beside its owner, such as `verifyDecisions` beside `verify`, never forces a
+  folder.
+- For shared code, review traces each export to its production callers. Code with one production
+  caller moves back to that caller.
+- For running state, such as a timer, a queue, or an open handle, review names the owner that starts
+  and stops it.
+- No check fails on these signals.
 
 ## Consequences
 

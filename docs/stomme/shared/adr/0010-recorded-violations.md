@@ -87,15 +87,3 @@ This was rejected because the results file stores generated issue locations and 
 issue. A keyed entry here is a hand-written identity for one known break across every shared rule.
 Betterer also compares with a file in the same change, while this decision compares with the target
 branch so a change cannot approve its own new break.
-
-### Goose's Clippy baseline
-
-Goose's issue 3555 proposed a baseline for extra Clippy lints that already had hundreds of
-violations. Its merged pull request 3813 added baseline files under `clippy-baselines/`, keyed by
-file and function or type, plus a script that regenerates a baseline or compares the current
-violations with it. CI fails when the comparison finds a new violation.
-
-This was rejected because those baselines belong to one lint tool and one project. This decision
-covers every shared rule and stores the identity in the project's `stomme.toml`. Goose regenerates
-its baseline from the tool output, while this check compares the current entries with the target
-branch's entries and also fails on a stale entry.

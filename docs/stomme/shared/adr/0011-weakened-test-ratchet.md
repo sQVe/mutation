@@ -58,9 +58,9 @@ recorded as current debt. The change must fix it.
 
 ### One rule per language
 
-A separate rule for Rust and for TypeScript would let a project configure one form at a time. This
-was rejected because the three forms share one policy and one "cannot compare" outcome. Splitting
-the rule would let a project weaken one language while the other stays enforced.
+A separate rule for each language would let a project configure languages independently. This was
+rejected because the three forms share one policy and one "cannot compare" outcome. Splitting the
+rule would let a project weaken one language while another stays enforced.
 
 ### Keyed `[[violations]]` exceptions
 
@@ -76,6 +76,6 @@ branch removes that self-approval.
 
 ### A parser per test framework
 
-A parser for each Rust attribute and TypeScript test helper could name cases more precisely. This
-was rejected because it adds a dependency and a new parser for every framework, while the supported
-text forms cover the common declarations. The guide names the forms that the check misses.
+A parser for each TypeScript test framework could name cases more precisely. This was rejected
+because it adds a dependency and a new parser for every framework. The supported text forms cover
+the common declarations. The guide names the forms that the check misses.
