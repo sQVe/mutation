@@ -59,7 +59,11 @@ step on its own.
 ### Structure
 
 - When four or more production files in one folder share a noun, review asks whether they form an
-  owner that needs its own folder. Tests and fixtures do not count.
+  owner that needs its own folder. The noun is the first camelCase word of the file name. Tests,
+  fixtures and test support do not count, and a folder that already has the noun's name ends the
+  signal.
+- `stomme signals` lists these families, and `stomme signals --json` prints them for a review tool
+  to read. Review runs it and treats each family as a question, not a finding.
 - A pure decision file beside its owner, such as `verifyDecisions` beside `verify`, never forces a
   folder.
 - For shared code, review traces each export to its production callers. Code with one production
