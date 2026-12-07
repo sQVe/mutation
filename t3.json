@@ -11,6 +11,26 @@
       "name": "Check",
       "command": "pnpm run check",
       "icon": "test"
+    },
+    {
+      "name": "Typecheck",
+      "command": "pnpm run typecheck",
+      "icon": "build"
+    },
+    {
+      "name": "Lint",
+      "command": "pnpm run lint",
+      "icon": "lint"
+    },
+    {
+      "name": "Format",
+      "command": "pnpm run format",
+      "icon": "lint"
+    },
+    {
+      "name": "Test",
+      "command": "pnpm run test",
+      "icon": "test"
     }
   ]
 }
