@@ -55,7 +55,7 @@ imports = []
 [modules.mutationRun]
 path = "src/mutationRun.ts"
 public = []
-imports = ["mutationConfig", "mutationReport", "mutationScope"]
+imports = ["errorMessage", "mutationConfig", "mutationReport", "mutationScope"]
 
 [modules.mutationScope]
 path = "src/mutationScope.ts"
