@@ -1,8 +1,9 @@
-# ADR 0006: Side effects as records of functions
+# ADR 0006: Narrow side effects, as records of functions by default
 
 **Date**: 2026-11-15\
 **Status**: Accepted\
-**Related**: [ADR 0007 (Test placement, names, and fakes)](./0007-test-placement-and-fakes.md)
+**Related**: [ADR 0004 (Shared roles, TypeScript, and framework layers)](./0004-roles-languages-and-layers.md),
+[ADR 0007 (Test placement, names, and fakes)](./0007-test-placement-and-fakes.md)
 
 ## Context
 
@@ -11,22 +12,23 @@ without a network, an account, or a second machine.
 
 A test of a refused action must show that no command ran and no file changed.
 
-An adapter trait or interface with one implementation adds a type and no choice. A broad container of
-effects lets every module reach every effect.
+A broad set of effects that every module can reach couples all modules, and a signature no longer
+shows what a module touches. Some libraries already provide side effects through their own typed
+mechanism, and a project that uses one cannot also pass hand-written records without two styles for
+one job.
 
 ## Decision
 
-Side effects reach a module as a narrow record of functions that the module declares for itself.
-Each consumer names only the effects it uses, and tests pass fakes for those.
+A module reaches only the side effects it names, code that uses an effect does not build it, and
+tests fake the boundary. The default mechanism below says how plain TypeScript does this. A selected
+layer may replace the default mechanism, as [ADR 0004](./0004-roles-languages-and-layers.md)
+allows.
 
-### Function records
+### Narrow effects
 
-- Each consumer declares its record beside its own code. In Rust, the record is a struct of
-  functions. In TypeScript, it is an object type of functions.
-- An action that needs a lock, a file write, and the clock declares a record with those three
-  functions and nothing else.
-- The entry point builds the production functions. Tests pass fakes and a fake clock.
-- Do not use service containers, or traits and interfaces with one implementation.
+- A module names only the effects it uses, and its signature shows them.
+- Code that uses an effect does not build its production version.
+- Tests replace only the effects a module uses, with fakes and a fake clock.
 - A long-running effect accepts a cancellation signal that its owner sets.
 
 ### Outside tools
@@ -34,24 +36,35 @@ Each consumer names only the effects it uses, and tests pass fakes for those.
 Outside tools run as argument lists, never through a shell string. A shell string mixes data with
 syntax, so an argument can change the command.
 
+### Default mechanism
+
+- Side effects reach a module as a narrow record of functions that the module declares for itself,
+  as an object type of functions beside its own code.
+- An action that needs a lock, a file write, and the clock declares a record with those three
+  functions and nothing else.
+- The entry point builds the production functions. Tests pass fakes.
+- Do not use service containers or interfaces with one implementation.
+
 ## Consequences
 
 ### Positive
 
 - A function signature shows which effects a module can reach.
 - Tests pass only the fakes a module uses, and record calls to assert after the action.
+- A project that uses a library with its own effect mechanism follows the same principles without a
+  second style.
 
 ### Negative
 
-- Two consumers of the same effect declare similar records.
-- The entry point wires every record by hand.
+- Under the default mechanism, two consumers of the same effect declare similar records.
+- Under the default mechanism, the entry point wires every record by hand.
 
 ## Alternatives considered
 
-### Adapter traits and a service container
+### Adapter interfaces and a service container by default
 
-Use adapter traits or interfaces, or a container that holds every service. Rejected because each has
-one production implementation, so the extra type adds no choice.
+Use adapter interfaces or a container that holds every service as the default mechanism. Rejected
+because each has one production implementation, so the extra type adds no choice.
 
 ### One shared effects record
 
@@ -62,3 +75,9 @@ effect, and one type would couple all modules.
 
 Make direct calls inside each module, and replace them in tests with a mocking library. Rejected
 because tests would depend on global state, and pure modules would gain I/O.
+
+### One mechanism for every project
+
+Make the default mechanism the only one. Rejected because a project that uses a library whose
+effects are already services would wrap each one in a record, and would need its own ADR to
+override this one.

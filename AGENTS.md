@@ -4,7 +4,7 @@ Diff-scoped StrykerJS mutation testing with a JSON report, published as `@sqve/m
 [README](README.md) for usage.
 
 - Run `pnpm run check` before finishing changes. It runs typechecking, `stomme check`, the style
-  check through `stomme-ts-style`, the format check, the build, and all tests, including the command
+  check through `stomme-style`, the format check, the build, and all tests, including the command
   tests that run Stryker with the Vitest and Bun runners.
 - Fix style with `pnpm style:fix`; it lints with the house rules, then formats.
 - A change to `src/` needs a changeset. Create it with `pnpm changeset`.

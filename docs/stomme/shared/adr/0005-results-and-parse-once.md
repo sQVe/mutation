@@ -1,7 +1,8 @@
-# ADR 0005: Typed results, panics for bugs, and parsing once
+# ADR 0005: Typed results, throws for bugs, and parsing once
 
 **Date**: 2026-11-15\
-**Status**: Accepted
+**Status**: Accepted\
+**Related**: [ADR 0004 (Shared roles, TypeScript, and framework layers)](./0004-roles-languages-and-layers.md)
 
 ## Context
 
@@ -12,36 +13,26 @@ Data enters from files, config, command output, and outside services. None of it
 it is parsed. When each function checks the raw data it receives, the checks repeat, and one caller
 misses one.
 
-Rust and TypeScript report failures in different ways. Rust has `Result` and panics. TypeScript has
-throws and unions. A shared rule must state what both languages share and leave each language its
-normal tools.
+Some libraries carry failures in their own typed channel instead of the return value. A project that
+uses one cannot also return discriminated unions without two styles for one job.
 
 ## Decision
 
-An outcome a caller branches on is a typed result, a bug panics or throws, and untrusted data is
-parsed once at the boundary. Each language keeps its own way for failures that no caller tells
-apart.
+A caller sees in a function's type each outcome it branches on, a bug fails where it happens, and
+untrusted data is parsed once at the boundary. The default mechanism below says how plain
+TypeScript does this. A selected layer may replace the default mechanism, as
+[ADR 0004](./0004-roles-languages-and-layers.md) allows.
 
 ### Outcomes a caller branches on
 
-- In Rust, such a function returns `Result` with an error enum that names each reason. Put the data a
-  caller needs in fields, not only in the message.
-- In TypeScript, such a function returns a discriminated union of its outcomes.
+- A function's type names each outcome that a caller branches on.
 - A test that tells failures apart counts as a caller that branches.
-
-### Failures no caller tells apart
-
-- Rust app code returns `anyhow::Result` and adds context to each error. App code is the entry point
-  and the code that only passes errors up to it.
-- TypeScript throws for invalid input and failed operations. Add an `Error` subclass only when
-  production code catches that exact condition.
 - Turn an error into user text once, at the boundary that shows it.
 
 ### Bugs
 
-- A bug panics in Rust and throws in TypeScript, where it happens.
+- Fail where the bug happens, and never report a bug as an outcome a caller branches on.
 - Checks for impossible states run in every build. Never use them to check input.
-- Library code does not panic on input.
 
 ### Parse once
 
@@ -50,27 +41,34 @@ apart.
 - Give an identifier its own type with one constructor that validates it, so a value of the type is
   always valid.
 
+### Default mechanism
+
+- A function returns a discriminated union of the outcomes a caller branches on.
+- Throw for invalid input and failed operations that no caller tells apart. Add an `Error` subclass
+  only when production code catches that exact condition.
+- Throw where a bug happens.
+
 ## Consequences
 
 ### Positive
 
-- A caller sees each outcome it must handle in the return type.
+- A caller sees each outcome it must handle in the function's type.
 - A bug fails where it happens, in every build.
 - Code inside a boundary trusts its types.
-- Neither language gives up its normal error style.
+- A project that carries failures in a typed channel follows the same principles without a second
+  style.
 
 ### Negative
 
 - Results add code at every call that can fail.
 - Checks that run in release builds must stay cheap.
-- The two languages differ for failures no caller tells apart, so a reader must know both rules.
 
 ## Alternatives considered
 
-### Panics or throws for every failure
+### Throws for every failure
 
-Use panics or throws for every failure. Rejected because callers cannot see from a signature which
-outcomes to expect, and a panic stops the whole process.
+Throw for every failure. Rejected because callers cannot see from a signature which outcomes to
+expect.
 
 ### Typed results for every failure, bugs included
 
@@ -91,3 +89,8 @@ would go on silently and fail later, far from its cause.
 
 Let each function check the raw data it receives. Rejected because each caller would repeat the
 checks, and one caller would miss one.
+
+### One mechanism for every project
+
+Make the default mechanism the only one. Rejected because a project that uses a library with its own
+typed error channel would need its own ADR to override this one.

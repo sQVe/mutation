@@ -22,17 +22,19 @@ and a reader can no longer tell the owner from the name.
 ## Decision
 
 Each module grows from a flat file into a folder with an entry file, owner behavior lives in private
-files that share the owner's noun, and no module has a catch-all file.
+files named for their job, and no module has a catch-all file.
 
 ### Folders and entry files
 
 - A module is a flat file until it has two production source files. Then it becomes a folder whose
   entry file is named after the folder. Count production files only; tests and fixtures do not
   count.
-- In Rust, the entry file `foo.rs` sits beside the folder `foo/`. Never create `foo/mod.rs`. In
-  TypeScript, the entry file is `foo/foo.ts`. Source folders hold no `index` files.
-- Other modules use a folder module through its entry file. A module may name extra public files that
-  other modules already depend on, in a bounded field in `stomme.toml`. Tests may use private files.
+- The entry file for `report/` is `report/report.ts`. Source folders hold no `index` files.
+- Other modules use a closed folder module through its entry file and the public files its row
+  lists in `stomme.toml`. An open module makes every file public, as
+  [ADR 0002](./0002-capability-modules.md) says. Tests may use private files.
+- An entry file may re-export the public API from the module's other files. It is still named after
+  its folder.
 - A folder that only groups modules is not a module and has no entry file.
 
 ### Owners and coordinators
@@ -42,21 +44,27 @@ files that share the owner's noun, and no module has a catch-all file.
 - Infrastructure that belongs to no feature has its own owner noun, such as `lock` or `clock`.
 - An owner may have several files, one per behavior that changes on its own, such as parsing,
   transitions, and effects. Keep a resource's lifetime or one state machine in one file.
+- An owner's files may stay flat beside other files. When a family grows large, review asks whether
+  it needs its own folder, as [ADR 0009](./0009-advisory-review-signals.md) says.
 - An entry file is the module's coordinator. It holds the public API, dispatch, lifecycle, and the
   order that must stay central, and no owner-specific behavior. A feature edits it only to register a
   command, an action, or a layout slot, or to change a public contract.
 
 ### No catch-all files
 
-Do not add `types`, `utils`, `helpers`, `common`, or barrel files. Do not split a module by kind of
-code, such as `types`, `handlers`, and `parsers`. Code lives with the owner it serves.
+Do not add `types`, `utils`, `helpers`, or `common` files. Do not add a file that only re-exports,
+except a module's entry file. Do not split a module by kind of code, such as `types`, `handlers`,
+and `parsers`. Code lives with the owner it serves.
 
 ### File names
 
-- Use each language's normal case: snake_case for Rust files, and camelCase for TypeScript files.
-  Use PascalCase for a TypeScript file only when it mainly exports one class with the same name.
-- Use one noun for one concept inside a module. Files about the same concept form one local family
-  that shares its noun, such as `report` and `reportIncomplete`, or `verify` and `verifyDecisions`.
+- Use camelCase for TypeScript files. Use PascalCase only when the file mainly exports one class
+  with the same name, or one component that a selected layer names in PascalCase.
+- Use one noun for one concept inside a module. Flat files about the same concept form one local
+  family that shares its noun, such as `report` and `reportIncomplete`, or `verify` and
+  `verifyDecisions`.
+- A file inside a folder does not repeat the folder's noun, because the path already says it. Write
+  `feedback/diff.ts`, not `feedback/feedbackDiff.ts`. Only the entry file repeats it.
 - No file reverses its module's name, such as `captureReview` beside `reviewCapture`.
 - A noun alone names what the file holds, such as `record`. A plural noun alone names a collection.
 - Keep an established domain phrase when it matches a config key or an exported concept, such as
@@ -83,6 +91,8 @@ code, such as `types`, `handlers`, and `parsers`. Code lives with the owner it s
 - Each new command or layout slot still edits its coordinator once to register.
 - Which noun names a concept is a judgment call, and two slices can pick different nouns for one
   feature.
+- File names repeat across folders, such as `feedback/diff.ts` and `review/diff.ts`, so a reader
+  needs the path to tell them apart in an editor tab or a stack trace.
 
 ## Alternatives considered
 
@@ -106,6 +116,18 @@ UI code would share a folder, and the import table could no longer tell them apa
 Require `<owner><job>` for every private file. Rejected because it made established names worse, such
 as `incompleteReport` turning into `reportIncomplete`, while the local-family rule already keeps one
 concept's files together.
+
+### Owner noun in every file inside a folder
+
+Name each file inside a folder `<owner><job>`, such as `feedback/feedbackDiff.ts`. Rejected because
+the path already names the owner, and the repeated noun makes every name longer without telling the
+reader anything new.
+
+### Check that each noun family sits in its owner's folder
+
+Report every file that shares an owner's noun and sits outside the owner's folder. Rejected because
+a name-prefix match flagged correct families, such as `verify` beside `verifyDecisions`, and
+projects recorded most reports as violations instead of moving files.
 
 ### Rename on touch
 
