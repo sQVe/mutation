@@ -141,13 +141,13 @@ export const vitestFolderConfigSource = (
         ].join('\n');
 
   return [
-    "import { relative, resolve } from 'node:path';",
+    "import { relative, resolve, sep } from 'node:path';",
     '',
     load,
     '',
     `const files = ${files};`,
     '',
-    'const escapeGlob = (path) => path.replaceAll(/[*?[{}()]/g, "[$&]");',
+    String.raw`const escapeGlob = (path) => path.replaceAll(/\\/g, "\\\\").replaceAll(/[*?[{}()]/g, "[$&]");`,
     '',
     'const escapesRoot = (path) => path === ".." || path.startsWith("../");',
     '',
@@ -155,7 +155,7 @@ export const vitestFolderConfigSource = (
     '  const root = resolve(process.cwd(), config.test?.root ?? config.root ?? ".");',
     '',
     '  return files.map((file) => {',
-    '    const inRoot = relative(root, resolve(process.cwd(), file)).split("\\\\").join("/");',
+    '    const inRoot = relative(root, resolve(process.cwd(), file)).split(sep).join("/");',
     '',
     '    if (escapesRoot(inRoot)) {',
     '      throw new Error(file + " is outside the Vitest root " + root + ".");',

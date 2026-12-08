@@ -704,6 +704,57 @@ describe('runStrykerReport with sameFolderTests and the Vitest runner', () => {
     });
   });
 
+  it('preserves a backslash in an in-root file name', async () => {
+    const project = await createStrykerProject(
+      onTestFinished,
+      {
+        '..fixtures/example.ts': 'export const example = 1;\n',
+        '..fixtures/nested\\example.test.ts': '',
+      },
+      [{ loadVitestConfig: true, report: { files: {} } }],
+    );
+
+    runStrykerReport(
+      runOf(project.root, {
+        config: vitestConfig,
+        sameFolderTests: true,
+        scopes: [{ path: '..fixtures/example.ts' }],
+      }),
+    );
+
+    const [call] = await project.calls();
+
+    expect(call?.vitestConfig?.['test']).toEqual({
+      include: ['..fixtures/nested\\\\example.test.ts'],
+      includeSource: [],
+    });
+  });
+
+  it('rejects a listed test directory that is the parent of the Vitest root', async () => {
+    const project = await createStrykerProject(
+      onTestFinished,
+      {
+        ...fakeVite,
+        'suite.test.ts/app/example.ts': 'export const example = 1;\n',
+        'suite.test.ts/app/example.test.ts/child.ts': '',
+        'vitest.config.ts': JSON.stringify({
+          test: { root: 'suite.test.ts/app/example.test.ts/child' },
+        }),
+      },
+      [{ loadVitestConfig: true, report: { files: {} } }],
+    );
+
+    expect(() =>
+      runStrykerReport(
+        runOf(project.root, {
+          config: vitestConfig,
+          sameFolderTests: true,
+          scopes: [{ path: 'suite.test.ts/app/example.ts' }],
+        }),
+      ),
+    ).toThrow(/status 1/);
+  });
+
   it('limits Vitest to the unit tests of the folder when the project has no config', async () => {
     const project = await folderProject([{ loadVitestConfig: true, report: { files: {} } }]);
 

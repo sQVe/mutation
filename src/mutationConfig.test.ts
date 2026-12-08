@@ -250,6 +250,26 @@ describe('configWithTestFiles', () => {
 });
 
 describe('vitestFolderConfigSource', () => {
+  it('emits path separators, glob escaping, and the root escape predicate', () => {
+    const source = vitestFolderConfigSource(undefined, []);
+
+    expect(source).toContain("import { relative, resolve, sep } from 'node:path';");
+
+    expect(source).toContain(
+      String.raw`const escapeGlob = (path) => path.replaceAll(/\\/g, "\\\\").replaceAll(/[*?[{}()]/g, "[$&]");`,
+    );
+
+    expect(source).toContain(
+      'const escapesRoot = (path) => path === ".." || path.startsWith("../");',
+    );
+
+    expect(source).toContain(
+      'const inRoot = relative(root, resolve(process.cwd(), file)).split(sep).join("/");',
+    );
+
+    expect(source).toContain('if (escapesRoot(inRoot)) {');
+  });
+
   it('limits the included tests and escapes glob characters', () => {
     const source = vitestFolderConfigSource(
       { viteUrl: 'file:///p/vite.js', path: 'config/vite.config.ts', markerPath: '/t/marker' },
