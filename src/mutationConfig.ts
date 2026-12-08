@@ -141,7 +141,7 @@ export const vitestFolderConfigSource = (
         ].join('\n');
 
   return [
-    "import { relative, resolve, sep } from 'node:path';",
+    "import { isAbsolute, relative, resolve, sep } from 'node:path';",
     '',
     load,
     '',
@@ -149,7 +149,7 @@ export const vitestFolderConfigSource = (
     '',
     String.raw`const escapeGlob = (path) => path.replaceAll(/\\/g, "\\\\").replaceAll(/[*?[{}()]/g, "[$&]");`,
     '',
-    'const escapesRoot = (path) => path === ".." || path.startsWith("../");',
+    'const escapesRoot = (path) => isAbsolute(path) || path === ".." || path.startsWith("../");',
     '',
     'const includeOf = (config) => {',
     '  const root = resolve(process.cwd(), config.test?.root ?? config.root ?? ".");',

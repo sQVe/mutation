@@ -253,14 +253,14 @@ describe('vitestFolderConfigSource', () => {
   it('emits path separators, glob escaping, and the root escape predicate', () => {
     const source = vitestFolderConfigSource(undefined, []);
 
-    expect(source).toContain("import { relative, resolve, sep } from 'node:path';");
+    expect(source).toContain("import { isAbsolute, relative, resolve, sep } from 'node:path';");
 
     expect(source).toContain(
       String.raw`const escapeGlob = (path) => path.replaceAll(/\\/g, "\\\\").replaceAll(/[*?[{}()]/g, "[$&]");`,
     );
 
     expect(source).toContain(
-      'const escapesRoot = (path) => path === ".." || path.startsWith("../");',
+      'const escapesRoot = (path) => isAbsolute(path) || path === ".." || path.startsWith("../");',
     );
 
     expect(source).toContain(
