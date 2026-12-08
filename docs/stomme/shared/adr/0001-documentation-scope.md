@@ -58,7 +58,7 @@ Consequences, and Alternatives considered.
 The index in the ADR folder's `README.md` groups current ADRs by area. Each entry is a list item
 that holds only the link `[NNNN: Title](./NNNN-slug.md)`, whose label repeats the ADR's first
 heading. Write it on one line as `- [NNNN: Title](./NNNN-slug.md)`. Any list marker works, and an
-entry may be nested in another list item. An ADR file is named `NNNN-slug.md` with a non-empty slug,
+entry may be nested in another list item. An ADR file is named `NNNN-slug.md` with a kebab-case slug,
 and its first heading is the level-one heading `ADR NNNN: Title`, written as `# ADR NNNN: Title`.
 The index ends with a Retired table that gives each retired ADR's number, title, replacement, and
 last commit. Numbers are never reused. Git keeps the history, and `git show

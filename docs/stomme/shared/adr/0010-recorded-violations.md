@@ -30,7 +30,9 @@ that names the entry. Only keyed problems match an entry.
 
 On a valid installation, the check drops each problem that an entry matches. Each entry that matches
 no problem produces one `violation-stale` problem at `stomme.toml`, and its message names the
-entry's path, rule, and key. A fixed break therefore fails until its entry is removed.
+entry's path, rule, and key. A fixed break therefore fails until its entry is removed. An entry for
+a rule the `stomme` CLI does not check, such as one a lint plugin owns or one not yet ported, is
+never stale, because no problem the CLI reports can match it.
 
 ### Growth against the target branch
 

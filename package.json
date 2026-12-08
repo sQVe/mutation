@@ -59,8 +59,8 @@
     "@changesets/changelog-github": "1.0.1",
     "@changesets/cli": "3.0.2",
     "@hughescr/stryker-bun-runner": "1.6.0",
-    "@sqve/stomme": "0.5.0",
-    "@sqve/stomme-style": "4.0.1",
+    "@sqve/stomme": "0.6.0",
+    "@sqve/stomme-style": "5.0.0",
     "@stryker-mutator/api": "10.0.0",
     "@stryker-mutator/core": "10.0.0",
     "@stryker-mutator/instrumenter": "10.0.0",
@@ -68,8 +68,8 @@
     "@stryker-mutator/vitest-runner": "10.0.0",
     "@types/node": "24.13.3",
     "typescript": "7.0.2",
-    "vite-plus": "1.6.0",
-    "vitest": "5.1.0"
+    "vite-plus": "1.8.0",
+    "vitest": "5.1.1"
   },
   "peerDependencies": {
     "@hughescr/stryker-bun-runner": "^1.6.0",
