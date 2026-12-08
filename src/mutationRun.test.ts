@@ -678,6 +678,32 @@ export const loadConfigFromFile = async (environment, path) => {
 };
 
 describe('runStrykerReport with sameFolderTests and the Vitest runner', () => {
+  it('includes a test file in a folder whose name starts with two dots', async () => {
+    const project = await createStrykerProject(
+      onTestFinished,
+      {
+        '..fixtures/example.ts': 'export const example = 1;\n',
+        '..fixtures/example.test.ts': '',
+      },
+      [{ loadVitestConfig: true, report: { files: {} } }],
+    );
+
+    runStrykerReport(
+      runOf(project.root, {
+        config: vitestConfig,
+        sameFolderTests: true,
+        scopes: [{ path: '..fixtures/example.ts' }],
+      }),
+    );
+
+    const [call] = await project.calls();
+
+    expect(call?.vitestConfig?.['test']).toEqual({
+      include: ['..fixtures/example.test.ts'],
+      includeSource: [],
+    });
+  });
+
   it('limits Vitest to the unit tests of the folder when the project has no config', async () => {
     const project = await folderProject([{ loadVitestConfig: true, report: { files: {} } }]);
 
