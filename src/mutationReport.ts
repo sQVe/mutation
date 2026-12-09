@@ -2,8 +2,6 @@ import { z } from 'zod';
 
 export type MutationMode = 'changed' | 'audit';
 
-export type MutationStatus = 'pass' | 'survivors' | 'nothing' | 'error';
-
 export type MutantGroup = 'controlFlow' | 'value' | 'literal';
 
 export interface MutantLocation {
@@ -44,18 +42,12 @@ export interface Totals {
 }
 
 // A null mode means the command line did not name one.
-export interface MutationOutcome {
-  version: 1;
-  mode: MutationMode | null;
-  status: MutationStatus;
-  error?: string;
-  survivors: Survivor[];
-  falseSurvivors: Survivor[];
-  unmutated: string[];
-  totals: Totals;
-  // Present in audit mode only.
-  testsWithNoUniqueKill?: TestWithNoUniqueKill[];
-}
+export type MutationOutcome = MutationReportFields &
+  (
+    | { mode: MutationMode; status: 'pass' | 'nothing'; error?: never }
+    | { mode: MutationMode; status: 'survivors'; error?: never }
+    | { mode: MutationMode | null; status: 'error'; error: string }
+  );
 
 export interface MutationFacts {
   mode: MutationMode;
@@ -65,6 +57,18 @@ export interface MutationFacts {
   unmutated: string[];
   // Set when the run failed before it produced a report.
   error?: string;
+}
+
+const reportVersion = 2;
+
+interface MutationReportFields {
+  version: typeof reportVersion;
+  survivors: Survivor[];
+  falseSurvivors: Survivor[];
+  unmutated: string[];
+  totals: Totals;
+  // Present in audit mode only.
+  testsWithNoUniqueKill?: TestWithNoUniqueKill[];
 }
 
 export const mutantStatuses = [
@@ -357,25 +361,6 @@ const totalsOf = (mutants: Mutant[], isFalseSurvivor: (mutant: Mutant) => boolea
 const auditList = (facts: MutationFacts) =>
   facts.stryker === undefined ? [] : testsWithNoUniqueKillOf(facts.stryker, facts.sources);
 
-const outcome = (
-  facts: MutationFacts,
-  status: MutationStatus,
-  survivors: Survivor[],
-  falseSurvivors: Survivor[],
-  totals: Totals,
-  error?: string,
-): MutationOutcome => ({
-  version: 1,
-  mode: facts.mode,
-  status,
-  ...(error === undefined ? {} : { error }),
-  survivors,
-  falseSurvivors,
-  unmutated: facts.unmutated,
-  totals,
-  ...(facts.mode === 'audit' ? { testsWithNoUniqueKill: auditList(facts) } : {}),
-});
-
 const unmutatedMessage = (unmutated: string[]) =>
   `${unmutated.length} file(s) were not mutated: the mutant cap left them out, or Stryker selected none of their mutants.`;
 
@@ -405,9 +390,19 @@ export const buildMutationReport = (
   const survivors = survivorsWhere((mutant) => !isFalseSurvivor(mutant));
   const falseSurvivors = survivorsWhere(isFalseSurvivor);
 
+  const report: MutationReportFields & { mode: MutationMode } = {
+    version: reportVersion,
+    mode: facts.mode,
+    survivors,
+    falseSurvivors,
+    unmutated: facts.unmutated,
+    totals,
+    ...(facts.mode === 'audit' ? { testsWithNoUniqueKill: auditList(facts) } : {}),
+  };
+
   if (facts.error !== undefined) {
     return {
-      report: outcome(facts, 'error', survivors, falseSurvivors, totals, facts.error),
+      report: { ...report, status: 'error', error: facts.error },
       exitCode: 1,
     };
   }
@@ -416,20 +411,20 @@ export const buildMutationReport = (
     const error = unmutatedMessage(facts.unmutated);
 
     return {
-      report: outcome(facts, 'error', survivors, falseSurvivors, totals, error),
+      report: { ...report, status: 'error', error },
       exitCode: 1,
     };
   }
 
   if (totals.mutants === 0) {
-    return { report: outcome(facts, 'nothing', survivors, falseSurvivors, totals), exitCode: 0 };
+    return { report: { ...report, status: 'nothing' }, exitCode: 0 };
   }
 
   if (totals.invalid === totals.mutants) {
     const error = 'Every mutant failed to compile or run.';
 
     return {
-      report: outcome(facts, 'error', survivors, falseSurvivors, totals, error),
+      report: { ...report, status: 'error', error },
       exitCode: 1,
     };
   }
@@ -437,10 +432,10 @@ export const buildMutationReport = (
   if (survivors.length + falseSurvivors.length > 0) {
     const { status, exitCode } = survivorsStatus(facts.mode);
 
-    return { report: outcome(facts, status, survivors, falseSurvivors, totals), exitCode };
+    return { report: { ...report, status }, exitCode };
   }
 
-  return { report: outcome(facts, 'pass', survivors, falseSurvivors, totals), exitCode: 0 };
+  return { report: { ...report, status: 'pass' }, exitCode: 0 };
 };
 
 // A run that failed before it chose a mode or counted mutants.
@@ -448,7 +443,7 @@ export const failedMutationReport = (
   mode: MutationMode | null,
   error: string,
 ): MutationOutcome => ({
-  version: 1,
+  version: reportVersion,
   mode,
   status: 'error',
   error,

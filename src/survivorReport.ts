@@ -32,7 +32,6 @@ export const survivorRanks = ['High', 'Medium', 'Low'] as const;
 export type SurvivorRank = (typeof survivorRanks)[number];
 
 const coordinate = z.number().int().min(1);
-const optionalCoordinate = coordinate.optional();
 
 const filePath = z.string().regex(/^[^\r\n]+$/, 'needs a non-empty path without line breaks');
 
@@ -49,33 +48,7 @@ const mutantShape = {
   function: z.optional(z.string()),
 };
 
-const survivorShape = { ...mutantShape, covered: z.nullable(z.boolean()) };
-
-const survivorSchema = z.object({
-  ...survivorShape,
-  endLine: optionalCoordinate,
-  endColumn: optionalCoordinate,
-});
-
-const totalsSchema = z.object({
-  mutants: z.number(),
-  killed: z.number(),
-  survived: z.number(),
-  noCoverage: z.number(),
-  timeout: z.number(),
-  invalid: z.number(),
-});
-
-const reportVersionOneSchema = z.object({
-  version: z.literal(1),
-  status: z.enum(['pass', 'survivors', 'nothing', 'error']),
-  error: z.optional(z.string()),
-  survivors: z.array(survivorSchema),
-  falseSurvivors: z.optional(z.array(survivorSchema)),
-  totals: totalsSchema,
-});
-
-const strictSurvivorSchema = z.strictObject(survivorShape);
+const survivorSchema = z.strictObject({ ...mutantShape, covered: z.nullable(z.boolean()) });
 const killSchema = z.strictObject(mutantShape);
 
 const auditTestSchema = z.strictObject({
@@ -90,11 +63,13 @@ const reportMode = z.enum(['changed', 'audit']);
 const nullableReportMode = reportMode.nullable();
 const optionalAuditTests = z.array(auditTestSchema).optional();
 
-const reportVersionTwoBase = z.strictObject({
-  version: z.literal(2),
+const reportVersion = 2;
+
+const reportBase = z.strictObject({
+  version: z.literal(reportVersion),
   mode: nullableReportMode,
-  survivors: z.array(strictSurvivorSchema),
-  falseSurvivors: z.array(strictSurvivorSchema),
+  survivors: z.array(survivorSchema),
+  falseSurvivors: z.array(survivorSchema),
   unmutated: z.array(z.string()),
   totals: z.strictObject({
     mutants: count,
@@ -109,19 +84,19 @@ const reportVersionTwoBase = z.strictObject({
 });
 
 const absentError = z.never().optional();
-const emptySurvivorList = z.array(strictSurvivorSchema).length(0);
+const emptySurvivorList = z.array(survivorSchema).length(0);
 const emptyUnmutatedList = z.array(z.string()).length(0);
 
-const successfulReportBase = reportVersionTwoBase.extend({
+const successfulReportBase = reportBase.extend({
   mode: reportMode,
   error: absentError,
   unmutated: emptyUnmutatedList,
 });
 
-const hasSurvivors = ({ survivors, falseSurvivors }: z.infer<typeof reportVersionTwoBase>) =>
+const hasSurvivors = ({ survivors, falseSurvivors }: z.infer<typeof reportBase>) =>
   survivors.length + falseSurvivors.length > 0;
 
-const reportVersionTwoSchema = z
+const reportSchema = z
   .discriminatedUnion('status', [
     successfulReportBase.extend({
       status: z.enum(['pass', 'nothing']),
@@ -129,7 +104,7 @@ const reportVersionTwoSchema = z
       falseSurvivors: emptySurvivorList,
     }),
     successfulReportBase.extend({ status: z.literal('survivors') }),
-    reportVersionTwoBase.extend({ status: z.literal('error'), error: z.string() }),
+    reportBase.extend({ status: z.literal('error'), error: z.string() }),
   ])
   .refine((report) => report.status !== 'survivors' || hasSurvivors(report), {
     path: ['survivors'],
@@ -172,14 +147,10 @@ const reportVersionTwoSchema = z
   );
 
 export type SharedSurvivor = z.infer<typeof survivorSchema>;
-export type SharedTotals = z.infer<typeof totalsSchema>;
+export type SharedSurvivorReport = z.infer<typeof reportSchema>;
 
-export type SharedSurvivorReport =
-  | z.infer<typeof reportVersionOneSchema>
-  | z.infer<typeof reportVersionTwoSchema>;
-
-const reportVersion = z.number().int().positive();
-const reportVersionSchema = z.object({ version: reportVersion });
+const versionNumber = z.number().int().positive();
+const reportVersionSchema = z.object({ version: versionNumber });
 
 export const parseSurvivorReport = (text: string): SurvivorReportResult => {
   let value: unknown;
@@ -198,12 +169,11 @@ export const parseSurvivorReport = (text: string): SurvivorReportResult => {
 
   const { version } = header.data;
 
-  if (version !== 1 && version !== 2) {
+  if (version !== reportVersion) {
     return { kind: 'unknownVersion', version };
   }
 
-  const schema = version === 1 ? reportVersionOneSchema : reportVersionTwoSchema;
-  const parsed = schema.safeParse(value);
+  const parsed = reportSchema.safeParse(value);
 
   if (!parsed.success) {
     return { kind: 'badShape', cause: parsed.error };
@@ -254,7 +224,7 @@ export const rankSurvivors = (
   lowWeightGlobs: readonly string[],
 ): RankedSurvivors => {
   const isLowWeight = (file: string) => lowWeightGlobs.some((glob) => matchesGlob(file, glob));
-  const survivors = [...report.survivors, ...(report.falseSurvivors ?? [])];
+  const survivors = [...report.survivors, ...report.falseSurvivors];
   const entries = new Map<string, SurvivorEntry>();
 
   for (const survivor of survivors) {

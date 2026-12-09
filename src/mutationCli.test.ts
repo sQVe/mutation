@@ -10,6 +10,7 @@ import { createStrykerProject, mutantAt, reportOf } from '../tests/strykerProjec
 import { runCli } from './mutationCli.ts';
 import type { CliProcess } from './mutationCli.ts';
 import type { MutationOutcome } from './mutationReport.ts';
+import { parseSurvivorReport } from './survivorReport.ts';
 
 const config = JSON.stringify({ testRunner: 'bun', mutate: ['src/**/*.ts'] });
 
@@ -53,7 +54,8 @@ describe('runCli', () => {
     expect(writes).toBe(1);
     expect(output.endsWith('}\n')).toBe(true);
     expect(output).toBe(`${JSON.stringify(report, undefined, 2)}\n`);
-    expect(report).toMatchObject({ version: 1, mode: 'audit', status: 'survivors' });
+    expect(report).toMatchObject({ version: 2, mode: 'audit', status: 'survivors' });
+    expect(parseSurvivorReport(output)).toEqual({ kind: 'report', report });
     expect(report.survivors.map(({ file }) => file)).toEqual(['src/math.ts']);
     expect(exitCode).toBe(0);
   });
@@ -63,18 +65,26 @@ describe('runCli', () => {
 
     await project.write({ 'src/math.ts': 'export const negate = (v: number) => -v + 0;\n' });
 
-    const { report, exitCode } = await runWith(project.root, 'changed', 'HEAD');
+    const { output, report, exitCode } = await runWith(project.root, 'changed', 'HEAD');
 
-    expect(report).toMatchObject({ version: 1, mode: 'changed', status: 'survivors' });
+    expect(report).toMatchObject({ version: 2, mode: 'changed', status: 'survivors' });
+    expect(parseSurvivorReport(output)).toEqual({ kind: 'report', report });
     expect(exitCode).toBe(2);
   });
 
   it('reads options from the arguments', async () => {
     const project = await projectWithSurvivor();
 
-    const { report } = await runWith(project.root, '--max-mutants', '1', 'audit', 'src/math.ts');
+    const { output, report } = await runWith(
+      project.root,
+      '--max-mutants',
+      '1',
+      'audit',
+      'src/math.ts',
+    );
 
     expect(report.unmutated).toEqual(['src/math.ts']);
+    expect(parseSurvivorReport(output)).toEqual({ kind: 'report', report });
   });
 
   it('runs in the working directory of the process', async () => {
@@ -88,9 +98,10 @@ describe('runCli', () => {
   it('reports an unknown mode as a failed report with no mode and exits 1', async () => {
     const project = await projectWithSurvivor();
 
-    const { report, exitCode } = await runWith(project.root, 'explode');
+    const { output, report, exitCode } = await runWith(project.root, 'explode');
 
-    expect(report).toMatchObject({ version: 1, mode: null, status: 'error', survivors: [] });
+    expect(report).toMatchObject({ version: 2, mode: null, status: 'error', survivors: [] });
+    expect(parseSurvivorReport(output)).toEqual({ kind: 'report', report });
     expect(report.error).toContain('explode');
     expect(exitCode).toBe(1);
   });
@@ -98,7 +109,7 @@ describe('runCli', () => {
   it('reports a run failure with the mode that was parsed', async () => {
     const project = await projectWithSurvivor();
 
-    const { report, exitCode } = await runWith(
+    const { output, report, exitCode } = await runWith(
       project.root,
       '--config',
       'missing.json',
@@ -107,6 +118,7 @@ describe('runCli', () => {
     );
 
     expect(report).toMatchObject({ mode: 'audit', status: 'error', testsWithNoUniqueKill: [] });
+    expect(parseSurvivorReport(output)).toEqual({ kind: 'report', report });
     expect(report.error).toContain('missing.json');
     expect(exitCode).toBe(1);
   });
@@ -144,11 +156,21 @@ const survivorAt = (fields: Record<string, unknown> = {}) => ({
 });
 
 const sharedReport = (fields: Record<string, unknown> = {}) => ({
-  version: 1,
+  version: 2,
+  mode: 'changed',
   status: 'survivors',
-  survivors: [],
+  survivors: [survivorAt()],
   falseSurvivors: [],
-  totals: { mutants: 1, killed: 0, survived: 1, noCoverage: 0, timeout: 0, invalid: 0 },
+  unmutated: [],
+  totals: {
+    mutants: 1,
+    killed: 0,
+    survived: 1,
+    noCoverage: 0,
+    timeout: 0,
+    invalid: 0,
+    falseSurvived: 0,
+  },
   ...fields,
 });
 
@@ -181,16 +203,18 @@ const runReport = async (...args: string[]) => {
 
 describe('runCli report', () => {
   it.each([
-    { status: 'pass', exitCode: 0 },
-    { status: 'nothing', exitCode: 0 },
-    { status: 'survivors', exitCode: 0 },
-    { status: 'error', exitCode: 1 },
-  ])('exits $exitCode for status $status', async ({ status, exitCode }) => {
+    { status: 'pass', overrides: { survivors: [] }, exitCode: 0 },
+    {
+      status: 'nothing',
+      overrides: { survivors: [], totals: { ...sharedReport().totals, mutants: 0, survived: 0 } },
+      exitCode: 0,
+    },
+    { status: 'survivors', overrides: {}, exitCode: 0 },
+    { status: 'error', overrides: { error: 'boom' }, exitCode: 1 },
+  ])('exits $exitCode for status $status', async ({ status, overrides, exitCode }) => {
     const directory = reportDirectory();
     const reportPath = join(directory, 'report.json');
-    const fields = status === 'error' ? { error: 'boom' } : {};
-
-    writeFileSync(reportPath, JSON.stringify(sharedReport({ status, ...fields })));
+    writeFileSync(reportPath, JSON.stringify(sharedReport({ status, ...overrides })));
 
     expect((await runReport('report', reportPath)).exitCode).toBe(exitCode);
   });
@@ -200,7 +224,7 @@ describe('runCli report', () => {
     const reportPath = join(directory, 'report.json');
     const markdownPath = join(directory, 'report.md');
 
-    writeFileSync(reportPath, JSON.stringify(sharedReport({ survivors: [survivorAt()] })));
+    writeFileSync(reportPath, JSON.stringify(sharedReport()));
 
     const { stdout, exitCode } = await runReport('report', reportPath, '--markdown', markdownPath);
 
@@ -266,6 +290,26 @@ describe('runCli report', () => {
 
     const reason =
       'Report version 3 is unsupported. Use a reader that supports version 3, or regenerate the report with a compatible producer.';
+
+    expect(await runReport('report', reportPath, '--markdown', markdownPath)).toEqual({
+      exitCode: 1,
+      stdout: '',
+      stderr: `${reason}\n`,
+    });
+
+    expect(readFileSync(markdownPath, 'utf8')).toContain(`Could not read the report: ${reason}`);
+  });
+
+  it('tells callers to regenerate a version 1 report with a version 2 producer', async () => {
+    const directory = reportDirectory();
+    const reportPath = join(directory, 'report.json');
+    const markdownPath = join(directory, 'report.md');
+    const report = sharedReport({ version: 1 });
+
+    writeFileSync(reportPath, JSON.stringify(report));
+
+    const reason =
+      'Report version 1 is unsupported. Regenerate the report with @sqve/mutation 0.3.0 or a producer that writes version 2.';
 
     expect(await runReport('report', reportPath, '--markdown', markdownPath)).toEqual({
       exitCode: 1,
@@ -417,7 +461,7 @@ describe('runCli report', () => {
     const directory = reportDirectory();
     const reportPath = join(directory, 'report.json');
 
-    writeFileSync(reportPath, JSON.stringify(sharedReport({ status: 'pass' })));
+    writeFileSync(reportPath, JSON.stringify(sharedReport({ status: 'pass', survivors: [] })));
 
     try {
       const { runCli: freshRunCli } = await import('./mutationCli.ts');

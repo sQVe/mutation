@@ -142,11 +142,13 @@ const actionSurvivor = (fields: Record<string, unknown> = {}) => ({
 
 const writeReport = (path: string, status: string, survivors: Record<string, unknown>[]) => {
   const report = {
-    version: 1,
+    version: 2,
+    mode: 'changed',
     status,
     ...(status === 'error' ? { error: 'Stryker failed' } : {}),
     survivors: status === 'error' ? [] : survivors,
     falseSurvivors: [],
+    unmutated: [],
     totals: {
       mutants: survivors.length,
       killed: 0,
@@ -154,6 +156,7 @@ const writeReport = (path: string, status: string, survivors: Record<string, unk
       noCoverage: 0,
       timeout: 0,
       invalid: 0,
+      falseSurvived: 0,
     },
   };
 

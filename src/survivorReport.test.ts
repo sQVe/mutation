@@ -7,8 +7,6 @@ import type { MutationOutcome } from './mutationReport.ts';
 import { parseSurvivorReport, rankSurvivors } from './survivorReport.ts';
 import type { SharedSurvivor, SharedSurvivorReport, SurvivorEntry } from './survivorReport.ts';
 
-type VersionOneReport = Extract<SharedSurvivorReport, { version: 1 }>;
-
 const readFixture = (file: string) =>
   readFileSync(new URL(`../tests/fixtures/${file}`, import.meta.url), 'utf8');
 
@@ -46,12 +44,16 @@ const survivor = (fields: Partial<SharedSurvivor>): SharedSurvivor => ({
   ...fields,
 });
 
-const reportOf = (fields: Partial<VersionOneReport> = {}): VersionOneReport => ({
-  version: 1,
-  status: 'survivors',
-  survivors: [],
+const reportOf = (
+  fields: Partial<Pick<SharedSurvivorReport, 'survivors' | 'falseSurvivors'>> = {},
+) => ({
+  version: 2 as const,
+  mode: 'changed' as const,
+  status: 'survivors' as const,
+  survivors: [survivor({})],
   falseSurvivors: [],
-  totals: { mutants: 1, killed: 0, survived: 1, noCoverage: 0, timeout: 0, invalid: 0 },
+  unmutated: [],
+  totals: { ...emptyVersionTwoTotals, mutants: 1, survived: 1 },
   ...fields,
 });
 
@@ -197,11 +199,14 @@ describe('parseSurvivorReport', () => {
     }
   });
 
-  it('continues reading version 1 survivors without end coordinates', () => {
+  it('refuses version 1 survivors without end coordinates as an unsupported version', () => {
     const { endLine: _endLine, endColumn: _endColumn, ...withoutEnd } = survivor({});
-    const report = { ...reportOf(), survivors: [withoutEnd] };
+    const report = { ...reportOf(), version: 1, survivors: [withoutEnd] };
 
-    expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
+    expect(parseSurvivorReport(JSON.stringify(report))).toEqual({
+      kind: 'unknownVersion',
+      version: 1,
+    });
   });
 
   it('rejects unknown keys at every level of a version 2 report', () => {

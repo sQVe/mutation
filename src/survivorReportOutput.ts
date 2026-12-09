@@ -16,27 +16,13 @@ const escapeData = (text: string) =>
 const escapeProperty = (text: string) =>
   escapeData(text).replaceAll(':', '%3A').replaceAll(',', '%2C');
 
-const locationProperties = (survivor: SharedSurvivor): string[] => {
+const annotationOf = (survivor: SharedSurvivor, rank: SurvivorRank): string => {
   const properties = [
     `file=${escapeProperty(survivor.file)}`,
     `line=${survivor.line}`,
     `col=${survivor.column}`,
-  ];
-
-  if (survivor.endLine !== undefined) {
-    properties.push(`endLine=${survivor.endLine}`);
-  }
-
-  if (survivor.endColumn !== undefined) {
-    properties.push(`endColumn=${survivor.endColumn}`);
-  }
-
-  return properties;
-};
-
-const annotationOf = (survivor: SharedSurvivor, rank: SurvivorRank): string => {
-  const properties = [
-    ...locationProperties(survivor),
+    `endLine=${survivor.endLine}`,
+    `endColumn=${survivor.endColumn}`,
     `title=${escapeProperty(`Mutation survivor (${rank})`)}`,
   ];
 
@@ -125,16 +111,16 @@ const lowSection = (entries: SurvivorEntry[]): string[] => {
   ];
 };
 
-const statusText = (report: SharedSurvivorReport): string => {
+const statusText = (report: Exclude<SharedSurvivorReport, { status: 'survivors' }>): string => {
+  if (report.status === 'error') {
+    return report.error;
+  }
+
   if (report.status === 'pass') {
     return `No survivors: ${report.totals.mutants} mutants, ${report.totals.killed} killed.`;
   }
 
-  if (report.status === 'nothing') {
-    return 'No mutants in scope.';
-  }
-
-  return report.error ?? 'The report has status "error" without an error message.';
+  return 'No mutants in scope.';
 };
 
 export const survivorReportMarkdown = (

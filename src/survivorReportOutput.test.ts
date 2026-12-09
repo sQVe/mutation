@@ -8,8 +8,6 @@ import {
   warningAnnotations,
 } from './survivorReportOutput.ts';
 
-type VersionOneReport = Extract<SharedSurvivorReport, { version: 1 }>;
-
 const survivor = (fields: Partial<SharedSurvivor>): SharedSurvivor => ({
   file: 'src/a.ts',
   line: 1,
@@ -24,12 +22,24 @@ const survivor = (fields: Partial<SharedSurvivor>): SharedSurvivor => ({
   ...fields,
 });
 
-const reportOf = (fields: Partial<VersionOneReport> = {}): VersionOneReport => ({
-  version: 1,
-  status: 'survivors',
+const emptyTotals = {
+  mutants: 0,
+  killed: 0,
+  survived: 0,
+  noCoverage: 0,
+  timeout: 0,
+  invalid: 0,
+  falseSurvived: 0,
+};
+
+const reportOf = (fields: Partial<Pick<SharedSurvivorReport, 'survivors' | 'totals'>> = {}) => ({
+  version: 2 as const,
+  mode: 'changed' as const,
+  status: 'survivors' as const,
   survivors: [],
   falseSurvivors: [],
-  totals: { mutants: 3, killed: 1, survived: 2, noCoverage: 0, timeout: 0, invalid: 0 },
+  unmutated: [],
+  totals: { ...emptyTotals, mutants: 3, killed: 1, survived: 2 },
   ...fields,
 });
 
@@ -129,25 +139,6 @@ describe('warningAnnotations', () => {
     );
 
     expect(locations).toEqual(['src/a.ts:1:4', 'src/a.ts:2:1', 'src/a.ts:2:9', 'src/b.ts:1:5']);
-  });
-
-  it('omits end coordinates when the survivor has none', () => {
-    const noEnd: SharedSurvivor = {
-      file: 'src/a.ts',
-      line: 1,
-      column: 1,
-      mutator: 'StringLiteral',
-      group: 'literal',
-      original: 'x',
-      replacement: 'y',
-      covered: true,
-    };
-
-    const ranked = rankSurvivors(reportOf({ survivors: [noEnd] }), []);
-
-    expect(warningAnnotations(ranked)).toEqual([
-      '::warning file=src/a.ts,line=1,col=1,title=Mutation survivor (Medium)::StringLiteral: x => y',
-    ]);
   });
 });
 
@@ -296,11 +287,10 @@ describe('survivorReportMarkdown', () => {
   });
 
   it('reports a pass with the mutant and killed counts', () => {
-    const report = reportOf({
+    const report: SharedSurvivorReport = {
+      ...reportOf({ totals: { ...emptyTotals, mutants: 3, killed: 1, timeout: 1, invalid: 1 } }),
       status: 'pass',
-      survivors: [],
-      totals: { mutants: 3, killed: 1, survived: 0, noCoverage: 0, timeout: 1, invalid: 1 },
-    });
+    };
 
     const markdown = survivorReportMarkdown(report, rankSurvivors(report, []));
 
@@ -310,14 +300,23 @@ describe('survivorReportMarkdown', () => {
   });
 
   it('reports nothing in scope', () => {
-    const report = reportOf({ status: 'nothing', survivors: [] });
+    const report: SharedSurvivorReport = {
+      ...reportOf({ totals: emptyTotals }),
+      status: 'nothing',
+    };
+
     const markdown = survivorReportMarkdown(report, rankSurvivors(report, []));
 
     expect(markdown).toContain('No mutants in scope.');
   });
 
   it('reports the error text', () => {
-    const report = reportOf({ status: 'error', error: 'Stryker failed', survivors: [] });
+    const report: SharedSurvivorReport = {
+      ...reportOf({ totals: emptyTotals }),
+      status: 'error',
+      error: 'Stryker failed',
+    };
+
     const markdown = survivorReportMarkdown(report, rankSurvivors(report, []));
 
     expect(markdown).toContain('Stryker failed');
