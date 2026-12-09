@@ -12,6 +12,16 @@ type VersionOneReport = Extract<SharedSurvivorReport, { version: 1 }>;
 const readFixture = (file: string) =>
   readFileSync(new URL(`../tests/fixtures/${file}`, import.meta.url), 'utf8');
 
+const emptyVersionTwoTotals = {
+  mutants: 0,
+  killed: 0,
+  survived: 0,
+  noCoverage: 0,
+  timeout: 0,
+  invalid: 0,
+  falseSurvived: 0,
+};
+
 const fixtureReport = () => {
   const result = parseSurvivorReport(readFixture('koja-pr27-report.json'));
 
@@ -267,13 +277,47 @@ describe('parseSurvivorReport', () => {
     expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
   });
 
-  it.each(['pass', 'survivors', 'nothing'])(
+  it.each([
+    { status: 'survivors', overrides: {}, path: ['survivors'] },
+    { status: 'nothing', overrides: {}, path: ['totals', 'mutants'] },
+    {
+      status: 'error',
+      overrides: { mode: null, error: 'Unknown mode', survivors: versionTwoReport.survivors },
+      path: ['mode'],
+    },
+  ])('rejects an inconsistent version 2 $status outcome', ({ status, overrides, path }) => {
+    const { error: _error, testsWithNoUniqueKill: _tests, ...fields } = versionTwoReport;
+
+    const report = {
+      ...fields,
+      mode: 'changed',
+      status,
+      survivors: [],
+      falseSurvivors: [],
+      unmutated: [],
+      ...overrides,
+    };
+
+    const result = parseSurvivorReport(JSON.stringify(report));
+
+    expect(result.kind).toBe('badShape');
+    expect(result).toHaveProperty('cause.issues', [expect.objectContaining({ path })]);
+  });
+
+  it.each(['pass', 'survivors', 'nothing'] as const)(
     'reads a version 2 changed report with status %s',
     (status) => {
       const { error: _error, testsWithNoUniqueKill: _tests, ...fields } = versionTwoReport;
       const hasSurvivors = status === 'survivors';
       const survivors = hasSurvivors ? fields.survivors : [];
       const falseSurvivors = hasSurvivors ? fields.falseSurvivors : [];
+
+      const totalsByStatus = {
+        pass: { ...emptyVersionTwoTotals, mutants: 3, killed: 3 },
+        survivors: fields.totals,
+        nothing: emptyVersionTwoTotals,
+      };
+
       const report = {
         ...fields,
         mode: 'changed',
@@ -281,6 +325,25 @@ describe('parseSurvivorReport', () => {
         survivors,
         falseSurvivors,
         unmutated: [],
+        totals: totalsByStatus[status],
+      };
+
+      expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
+    },
+  );
+
+  it.each(['survivors', 'falseSurvivors'] as const)(
+    'reads a version 2 survivors report with only %s',
+    (list) => {
+      const { error: _error, ...fields } = versionTwoReport;
+
+      const report = {
+        ...fields,
+        status: 'survivors',
+        survivors: [],
+        falseSurvivors: [],
+        unmutated: [],
+        [list]: fields[list],
       };
 
       expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
@@ -289,7 +352,15 @@ describe('parseSurvivorReport', () => {
 
   it('reads a version 2 error before the mode is known', () => {
     const { testsWithNoUniqueKill: _tests, ...fields } = versionTwoReport;
-    const report = { ...fields, mode: null };
+
+    const report = {
+      ...fields,
+      mode: null,
+      survivors: [],
+      falseSurvivors: [],
+      unmutated: [],
+      totals: emptyVersionTwoTotals,
+    };
 
     expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
   });

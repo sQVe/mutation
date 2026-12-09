@@ -303,6 +303,7 @@ describe('runCli report', () => {
     const reportPath = join(directory, 'report.json');
     const markdownPath = join(directory, 'report.md');
     const { error: _error, ...fields } = versionTwoReport;
+    const totals = status === 'nothing' ? { ...fields.totals, mutants: 0 } : fields.totals;
 
     const report = {
       ...fields,
@@ -310,6 +311,7 @@ describe('runCli report', () => {
       survivors: [],
       falseSurvivors: [],
       unmutated: [],
+      totals,
       [list]: fields[list],
     };
 

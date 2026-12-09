@@ -118,6 +118,9 @@ const successfulReportBase = reportVersionTwoBase.extend({
   unmutated: emptyUnmutatedList,
 });
 
+const hasSurvivors = ({ survivors, falseSurvivors }: z.infer<typeof reportVersionTwoBase>) =>
+  survivors.length + falseSurvivors.length > 0;
+
 const reportVersionTwoSchema = z
   .discriminatedUnion('status', [
     successfulReportBase.extend({
@@ -128,6 +131,18 @@ const reportVersionTwoSchema = z
     successfulReportBase.extend({ status: z.literal('survivors') }),
     reportVersionTwoBase.extend({ status: z.literal('error'), error: z.string() }),
   ])
+  .refine((report) => report.status !== 'survivors' || hasSurvivors(report), {
+    path: ['survivors'],
+    message: 'A survivors report must list at least one survivor or false survivor.',
+  })
+  .refine(({ status, totals }) => status !== 'nothing' || totals.mutants === 0, {
+    path: ['totals', 'mutants'],
+    message: 'A report with nothing in scope must count zero mutants.',
+  })
+  .refine((report) => report.mode !== null || !hasSurvivors(report), {
+    path: ['mode'],
+    message: 'An error without a mode cannot list survivors.',
+  })
   .refine(
     ({ mode, testsWithNoUniqueKill }) => mode !== 'audit' || testsWithNoUniqueKill !== undefined,
     {
