@@ -230,8 +230,9 @@ A cargo-mutants survivor maps like this. The adapter writes `covered` as `null`:
 }
 ```
 
-cargo-mutants totals map `missed` to `survived`, `caught` to `killed`, and `unviable` to `invalid`.
-Set `noCoverage` and `falseSurvived` to `0`.
+Map `total_mutants` from the cargo-mutants `outcomes.json` to `mutants`. This total includes
+unviable mutants. Map `missed` to `survived`, `caught` to `killed`, and `unviable` to `invalid`.
+Copy the `timeout` count and set `noCoverage` and `falseSurvived` to `0`.
 
 - In `audit` mode the report also has `testsWithNoUniqueKill`. It lists each test whose killed
   mutants are all killed by another test too, and each test that kills no mutant (`kills` is `[]`).
