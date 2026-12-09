@@ -63,7 +63,7 @@ const reportMode = z.enum(['changed', 'audit']);
 const nullableReportMode = reportMode.nullable();
 const optionalAuditTests = z.array(auditTestSchema).optional();
 
-const reportVersion = 2;
+export const reportVersion = 2;
 
 const reportBase = z.strictObject({
   version: z.literal(reportVersion),

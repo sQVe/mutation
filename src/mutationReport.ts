@@ -1,53 +1,27 @@
 import { z } from 'zod';
 
-export type MutationMode = 'changed' | 'audit';
+import { reportVersion } from './survivorReport.ts';
+import type { MutantGroup, SharedSurvivor, SharedSurvivorReport } from './survivorReport.ts';
 
-export type MutantGroup = 'controlFlow' | 'value' | 'literal';
+export type MutationMode = NonNullable<SharedSurvivorReport['mode']>;
 
 export interface MutantLocation {
   start: { line: number; column: number };
   end: { line: number; column: number };
 }
 
-export interface Survivor {
-  file: string;
-  line: number;
-  column: number;
-  endLine: number;
-  endColumn: number;
-  mutator: string;
-  group: MutantGroup;
-  original: string;
-  replacement: string;
-  covered: boolean;
-  function?: string;
-}
+type Survivor = SharedSurvivor & { covered: boolean };
+type TestWithNoUniqueKill = NonNullable<SharedSurvivorReport['testsWithNoUniqueKill']>[number];
+type Kill = TestWithNoUniqueKill['kills'][number];
+type Totals = SharedSurvivorReport['totals'];
 
-export type Kill = Omit<Survivor, 'covered'>;
+type WithKnownCoverage<Report extends SharedSurvivorReport> = {
+  [Field in keyof Report]: Field extends 'survivors' | 'falseSurvivors'
+    ? Survivor[]
+    : Report[Field];
+};
 
-export interface TestWithNoUniqueKill {
-  file: string;
-  test: string;
-  kills: Kill[];
-}
-
-export interface Totals {
-  mutants: number;
-  killed: number;
-  survived: number;
-  noCoverage: number;
-  timeout: number;
-  invalid: number;
-  falseSurvived: number;
-}
-
-// A null mode means the command line did not name one.
-export type MutationOutcome = MutationReportFields &
-  (
-    | { mode: MutationMode; status: 'pass' | 'nothing'; error?: never }
-    | { mode: MutationMode; status: 'survivors'; error?: never }
-    | { mode: MutationMode | null; status: 'error'; error: string }
-  );
+export type MutationOutcome = WithKnownCoverage<SharedSurvivorReport>;
 
 export interface MutationFacts {
   mode: MutationMode;
@@ -57,18 +31,6 @@ export interface MutationFacts {
   unmutated: string[];
   // Set when the run failed before it produced a report.
   error?: string;
-}
-
-const reportVersion = 2;
-
-interface MutationReportFields {
-  version: typeof reportVersion;
-  survivors: Survivor[];
-  falseSurvivors: Survivor[];
-  unmutated: string[];
-  totals: Totals;
-  // Present in audit mode only.
-  testsWithNoUniqueKill?: TestWithNoUniqueKill[];
 }
 
 export const mutantStatuses = [
@@ -390,7 +352,7 @@ export const buildMutationReport = (
   const survivors = survivorsWhere((mutant) => !isFalseSurvivor(mutant));
   const falseSurvivors = survivorsWhere(isFalseSurvivor);
 
-  const report: MutationReportFields & { mode: MutationMode } = {
+  const report = {
     version: reportVersion,
     mode: facts.mode,
     survivors,
@@ -398,7 +360,7 @@ export const buildMutationReport = (
     unmutated: facts.unmutated,
     totals,
     ...(facts.mode === 'audit' ? { testsWithNoUniqueKill: auditList(facts) } : {}),
-  };
+  } satisfies Omit<MutationOutcome, 'status' | 'error'>;
 
   if (facts.error !== undefined) {
     return {
