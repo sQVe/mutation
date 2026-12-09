@@ -77,10 +77,10 @@ const reportVersionOneSchema = z.object({
 
 const strictSurvivorSchema = z.strictObject(survivorShape);
 const killSchema = z.strictObject(mutantShape);
-const auditFile = z.string().min(1);
 
 const auditTestSchema = z.strictObject({
-  file: auditFile,
+  // Stryker uses an empty key for tests that have no filename.
+  file: z.string(),
   test: z.string(),
   kills: z.array(killSchema),
 });
@@ -110,7 +110,13 @@ const reportVersionTwoBase = z.strictObject({
 
 const absentError = z.never().optional();
 const emptySurvivorList = z.array(strictSurvivorSchema).length(0);
-const successfulReportBase = reportVersionTwoBase.extend({ mode: reportMode, error: absentError });
+const emptyUnmutatedList = z.array(z.string()).length(0);
+
+const successfulReportBase = reportVersionTwoBase.extend({
+  mode: reportMode,
+  error: absentError,
+  unmutated: emptyUnmutatedList,
+});
 
 const reportVersionTwoSchema = z
   .discriminatedUnion('status', [

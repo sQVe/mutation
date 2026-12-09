@@ -296,13 +296,22 @@ describe('runCli report', () => {
 
   it.each([
     { status: 'pass', list: 'survivors' },
+    { status: 'pass', list: 'unmutated' },
     { status: 'nothing', list: 'falseSurvivors' },
   ] as const)('rejects a version 2 $status report with $list', async ({ status, list }) => {
     const directory = reportDirectory();
     const reportPath = join(directory, 'report.json');
     const markdownPath = join(directory, 'report.md');
     const { error: _error, ...fields } = versionTwoReport;
-    const report = { ...fields, status, survivors: [], falseSurvivors: [], [list]: fields[list] };
+
+    const report = {
+      ...fields,
+      status,
+      survivors: [],
+      falseSurvivors: [],
+      unmutated: [],
+      [list]: fields[list],
+    };
 
     writeFileSync(reportPath, JSON.stringify(report));
 

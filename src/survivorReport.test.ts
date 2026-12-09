@@ -233,7 +233,7 @@ describe('parseSurvivorReport', () => {
   });
 
   it('rejects an error message on a successful version 2 report', () => {
-    const text = JSON.stringify({ ...versionTwoReport, status: 'survivors' });
+    const text = JSON.stringify({ ...versionTwoReport, status: 'survivors', unmutated: [] });
 
     expect(parseSurvivorReport(text)).toMatchObject({ kind: 'badShape' });
   });
@@ -258,20 +258,13 @@ describe('parseSurvivorReport', () => {
     expect(parseSurvivorReport(text)).toMatchObject({ kind: 'badShape' });
   });
 
-  it('rejects an empty test file in a version 2 audit report', () => {
-    const testsWithNoUniqueKill = versionTwoReport.testsWithNoUniqueKill.map((test) => ({
-      ...test,
-      file: '',
-    }));
+  it('reads the empty file key Stryker uses for aggregate tests', () => {
+    const report = {
+      ...versionTwoReport,
+      testsWithNoUniqueKill: [{ file: '', test: 'All tests', kills: [] }],
+    };
 
-    const text = JSON.stringify({ ...versionTwoReport, testsWithNoUniqueKill });
-    const result = parseSurvivorReport(text);
-
-    expect(result.kind).toBe('badShape');
-
-    expect(result).toHaveProperty('cause.issues', [
-      expect.objectContaining({ path: ['testsWithNoUniqueKill', 0, 'file'] }),
-    ]);
+    expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
   });
 
   it.each(['pass', 'survivors', 'nothing'])(
@@ -281,7 +274,14 @@ describe('parseSurvivorReport', () => {
       const hasSurvivors = status === 'survivors';
       const survivors = hasSurvivors ? fields.survivors : [];
       const falseSurvivors = hasSurvivors ? fields.falseSurvivors : [];
-      const report = { ...fields, mode: 'changed', status, survivors, falseSurvivors };
+      const report = {
+        ...fields,
+        mode: 'changed',
+        status,
+        survivors,
+        falseSurvivors,
+        unmutated: [],
+      };
 
       expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
     },
@@ -303,6 +303,7 @@ describe('parseSurvivorReport', () => {
       status: 'pass',
       survivors: [],
       falseSurvivors: [],
+      unmutated: [],
     });
 
     const result = parseSurvivorReport(text);
