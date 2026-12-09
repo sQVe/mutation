@@ -1,9 +1,11 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
+import { z } from 'zod';
+
 import { errorMessageOf } from './errorMessage.ts';
 import type { CliProcess } from './mutationCli.ts';
 import { parseSurvivorReport, rankSurvivors } from './survivorReport.ts';
-import type { SharedSurvivorReport } from './survivorReport.ts';
+import type { SurvivorReportFailure } from './survivorReport.ts';
 import {
   survivorReportMarkdown,
   unreadableReportMarkdown,
@@ -89,6 +91,28 @@ const writeMarkdown = (path: string | undefined, text: string): void => {
   }
 };
 
+const failureMessage = (failure: SurvivorReportFailure): string => {
+  if (failure.kind === 'badJson') {
+    return `The report is not valid JSON: ${errorMessageOf(failure.cause)}`;
+  }
+
+  if (failure.kind === 'badShape') {
+    return `The report is not in the shared shape: ${z.prettifyError(failure.cause)}`;
+  }
+
+  return `Report version ${failure.version} is unsupported. Use a reader that supports version ${failure.version}, or regenerate the report with a compatible producer.`;
+};
+
+const failReportCommand = (
+  cliProcess: CliProcess,
+  markdownPath: string | undefined,
+  reason: string,
+) => {
+  writeMarkdown(markdownPath, unreadableReportMarkdown(reason));
+  cliProcess.stderr?.write(`${reason}\n`);
+  cliProcess.exitCode = 1;
+};
+
 export const runReportCommand = (cliProcess: CliProcess, argv: readonly string[]): void => {
   let command: ReportCommand;
 
@@ -101,20 +125,29 @@ export const runReportCommand = (cliProcess: CliProcess, argv: readonly string[]
     return;
   }
 
-  let report: SharedSurvivorReport;
+  let text: string;
 
   try {
-    report = parseSurvivorReport(readFileSync(command.reportPath, 'utf8'));
+    text = readFileSync(command.reportPath, 'utf8');
   } catch (error) {
     const reason = errorMessageOf(error);
 
-    writeMarkdown(command.markdownPath, unreadableReportMarkdown(reason));
-    cliProcess.stderr?.write(`${reason}\n`);
-    cliProcess.exitCode = 1;
+    failReportCommand(cliProcess, command.markdownPath, reason);
 
     return;
   }
 
+  const result = parseSurvivorReport(text);
+
+  if (result.kind !== 'report') {
+    const reason = failureMessage(result);
+
+    failReportCommand(cliProcess, command.markdownPath, reason);
+
+    return;
+  }
+
+  const { report } = result;
   const ranked = rankSurvivors(report, command.lowWeightPaths);
 
   for (const annotation of warningAnnotations(ranked)) {

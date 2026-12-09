@@ -1,0 +1,62 @@
+{
+  "version": 2,
+  "mode": "audit",
+  "status": "survivors",
+  "unexpected": true,
+  "survivors": [
+    {
+      "file": "src/a.ts",
+      "line": 1,
+      "column": 1,
+      "mutator": "BooleanLiteral",
+      "group": "literal",
+      "original": "false",
+      "replacement": "true",
+      "covered": true,
+      "unexpected": true
+    }
+  ],
+  "falseSurvivors": [
+    {
+      "file": "src/a.ts",
+      "line": 2,
+      "column": 1,
+      "mutator": "StringLiteral",
+      "group": "literal",
+      "original": "'a'",
+      "replacement": "''",
+      "covered": true,
+      "unexpected": true
+    }
+  ],
+  "unmutated": [],
+  "totals": {
+    "mutants": 3,
+    "killed": -1,
+    "survived": 1.5,
+    "noCoverage": 0,
+    "timeout": 0,
+    "invalid": 0,
+    "falseSurvived": 1,
+    "unexpected": true
+  },
+  "testsWithNoUniqueKill": [
+    {
+      "file": "src/a.test.ts",
+      "test": "checks the result",
+      "kills": [
+        {
+          "file": "src/a.ts",
+          "line": 3,
+          "column": 2,
+          "mutator": "EqualityOperator",
+          "group": "controlFlow",
+          "original": "===",
+          "replacement": "!==",
+          "covered": true
+        }
+      ],
+      "unexpected": true
+    }
+  ]
+}

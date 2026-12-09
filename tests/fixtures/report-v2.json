@@ -1,0 +1,65 @@
+{
+  "version": 2,
+  "mode": "audit",
+  "status": "error",
+  "error": "1 file was not mutated.",
+  "survivors": [
+    {
+      "file": "src/a.ts",
+      "line": 1,
+      "column": 2,
+      "endLine": 1,
+      "endColumn": 7,
+      "mutator": "BooleanLiteral",
+      "group": "literal",
+      "original": "false",
+      "replacement": "true",
+      "covered": null,
+      "function": "enabled"
+    }
+  ],
+  "falseSurvivors": [
+    {
+      "file": "src/a.ts",
+      "line": 2,
+      "column": 1,
+      "endLine": 2,
+      "endColumn": 4,
+      "mutator": "StringLiteral",
+      "group": "literal",
+      "original": "'a'",
+      "replacement": "''",
+      "covered": true
+    }
+  ],
+  "unmutated": ["src/b.ts"],
+  "totals": {
+    "mutants": 3,
+    "killed": 1,
+    "survived": 1,
+    "noCoverage": 0,
+    "timeout": 0,
+    "invalid": 0,
+    "falseSurvived": 1
+  },
+  "testsWithNoUniqueKill": [
+    {
+      "file": "src/a.test.ts",
+      "test": "checks the result",
+      "kills": [
+        {
+          "file": "src/a.ts",
+          "line": 3,
+          "column": 2,
+          "endLine": 3,
+          "endColumn": 5,
+          "mutator": "EqualityOperator",
+          "group": "controlFlow",
+          "original": "===",
+          "replacement": "!==",
+          "function": "matches"
+        }
+      ]
+    }
+  ]
+}

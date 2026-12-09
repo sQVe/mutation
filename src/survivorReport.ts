@@ -2,8 +2,6 @@ import { matchesGlob } from 'node:path';
 
 import { z } from 'zod';
 
-import { errorMessageOf } from './errorMessage.ts';
-
 export interface SurvivorEntry {
   file: string;
   line: number;
@@ -18,6 +16,15 @@ export interface RankedSurvivors {
   low: SurvivorEntry[];
 }
 
+export type SurvivorReportFailure =
+  | { kind: 'badJson'; cause: unknown }
+  | { kind: 'badShape'; cause: z.ZodError }
+  | { kind: 'unknownVersion'; version: number };
+
+type SurvivorReportResult =
+  | { kind: 'report'; report: SharedSurvivorReport }
+  | SurvivorReportFailure;
+
 export const mutantGroups = ['controlFlow', 'value', 'literal'] as const;
 export type MutantGroup = (typeof mutantGroups)[number];
 
@@ -28,7 +35,7 @@ const coordinate = z.number().int().min(1);
 
 const filePath = z.string().regex(/^[^\r\n]+$/, 'needs a non-empty path without line breaks');
 
-const survivorSchema = z.object({
+const mutantShape = {
   file: filePath,
   line: coordinate,
   column: coordinate,
@@ -38,9 +45,11 @@ const survivorSchema = z.object({
   group: z.enum(mutantGroups),
   original: z.string(),
   replacement: z.string(),
-  covered: z.nullable(z.boolean()),
   function: z.optional(z.string()),
-});
+};
+
+const survivorShape = { ...mutantShape, covered: z.nullable(z.boolean()) };
+const survivorSchema = z.object(survivorShape);
 
 const totalsSchema = z.object({
   mutants: z.number(),
@@ -51,37 +60,111 @@ const totalsSchema = z.object({
   invalid: z.number(),
 });
 
-const statusSchema = z.enum(['pass', 'survivors', 'nothing', 'error']);
+const successfulStatuses = ['pass', 'survivors', 'nothing'] as const;
 
-const reportSchema = z.object({
+const reportVersionOneSchema = z.object({
   version: z.literal(1),
-  status: statusSchema,
+  status: z.enum([...successfulStatuses, 'error']),
   error: z.optional(z.string()),
   survivors: z.array(survivorSchema),
   falseSurvivors: z.optional(z.array(survivorSchema)),
   totals: totalsSchema,
 });
 
+const strictSurvivorSchema = z.strictObject(survivorShape);
+const killSchema = z.strictObject(mutantShape);
+
+const auditTestSchema = z.strictObject({
+  file: z.string(),
+  test: z.string(),
+  kills: z.array(killSchema),
+});
+
+const count = z.number().int().nonnegative();
+const reportMode = z.enum(['changed', 'audit']).nullable();
+const optionalAuditTests = z.array(auditTestSchema).optional();
+
+const reportVersionTwoBase = z.strictObject({
+  version: z.literal(2),
+  mode: reportMode,
+  survivors: z.array(strictSurvivorSchema),
+  falseSurvivors: z.array(strictSurvivorSchema),
+  unmutated: z.array(z.string()),
+  totals: z.strictObject({
+    mutants: count,
+    killed: count,
+    survived: count,
+    noCoverage: count,
+    timeout: count,
+    invalid: count,
+    falseSurvived: count,
+  }),
+  testsWithNoUniqueKill: optionalAuditTests,
+});
+
+const absentError = z.never().optional();
+
+const reportVersionTwoSchema = z
+  .discriminatedUnion('status', [
+    reportVersionTwoBase.extend({
+      status: z.enum(successfulStatuses),
+      error: absentError,
+    }),
+    reportVersionTwoBase.extend({ status: z.literal('error'), error: z.string() }),
+  ])
+  .refine(
+    ({ mode, testsWithNoUniqueKill }) => mode !== 'audit' || testsWithNoUniqueKill !== undefined,
+    {
+      path: ['testsWithNoUniqueKill'],
+      message: 'Audit reports must list tests with no unique kill.',
+    },
+  )
+  .refine(
+    ({ mode, testsWithNoUniqueKill }) => mode === 'audit' || testsWithNoUniqueKill === undefined,
+    {
+      path: ['testsWithNoUniqueKill'],
+      message: 'Only audit reports can list tests with no unique kill.',
+    },
+  );
+
 export type SharedSurvivor = z.infer<typeof survivorSchema>;
 export type SharedTotals = z.infer<typeof totalsSchema>;
-export type SharedSurvivorReport = z.infer<typeof reportSchema>;
 
-export const parseSurvivorReport = (text: string): SharedSurvivorReport => {
+export type SharedSurvivorReport =
+  | z.infer<typeof reportVersionOneSchema>
+  | z.infer<typeof reportVersionTwoSchema>;
+
+const reportVersionSchema = z.object({ version: z.number() });
+
+export const parseSurvivorReport = (text: string): SurvivorReportResult => {
   let value: unknown;
 
   try {
     value = JSON.parse(text);
   } catch (error) {
-    throw new Error(`The report is not valid JSON: ${errorMessageOf(error)}`, { cause: error });
+    return { kind: 'badJson', cause: error };
   }
 
-  const parsed = reportSchema.safeParse(value);
+  const header = reportVersionSchema.safeParse(value);
+
+  if (!header.success) {
+    return { kind: 'badShape', cause: header.error };
+  }
+
+  const { version } = header.data;
+
+  if (version !== 1 && version !== 2) {
+    return { kind: 'unknownVersion', version };
+  }
+
+  const schema = version === 1 ? reportVersionOneSchema : reportVersionTwoSchema;
+  const parsed = schema.safeParse(value);
 
   if (!parsed.success) {
-    throw new Error(`The report is not in the shared shape: ${z.prettifyError(parsed.error)}`);
+    return { kind: 'badShape', cause: parsed.error };
   }
 
-  return parsed.data;
+  return { kind: 'report', report: parsed.data };
 };
 
 const rankOrder: Record<SurvivorRank, number> = { High: 0, Medium: 1, Low: 2 };
