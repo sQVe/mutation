@@ -7,6 +7,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import versionTwoReport from '../tests/fixtures/report-v2.json' with { type: 'json' };
 import { createStrykerProject, mutantAt, reportOf } from '../tests/strykerProject.ts';
+import { emptyTotals, survivor, survivorReportOf } from '../tests/survivorReportFixtures.ts';
 import { runCli } from './mutationCli.ts';
 import type { CliProcess } from './mutationCli.ts';
 import type { MutationOutcome } from './mutationReport.ts';
@@ -141,39 +142,6 @@ describe('runCli', () => {
   });
 });
 
-const survivorAt = (fields: Record<string, unknown> = {}) => ({
-  file: 'src/a.ts',
-  line: 2,
-  column: 3,
-  endLine: 2,
-  endColumn: 4,
-  mutator: 'ConditionalExpression',
-  group: 'controlFlow',
-  original: 'a',
-  replacement: 'b',
-  covered: true,
-  ...fields,
-});
-
-const sharedReport = (fields: Record<string, unknown> = {}) => ({
-  version: 2,
-  mode: 'changed',
-  status: 'survivors',
-  survivors: [survivorAt()],
-  falseSurvivors: [],
-  unmutated: [],
-  totals: {
-    mutants: 1,
-    killed: 0,
-    survived: 1,
-    noCoverage: 0,
-    timeout: 0,
-    invalid: 0,
-    falseSurvived: 0,
-  },
-  ...fields,
-});
-
 const reportDirectory = () => {
   const directory = mkdtempSync(join(tmpdir(), 'mutation-report-cli-'));
 
@@ -203,10 +171,14 @@ const runReport = async (...args: string[]) => {
 
 describe('runCli report', () => {
   it.each([
-    { status: 'pass', overrides: { survivors: [] }, exitCode: 0 },
+    {
+      status: 'pass',
+      overrides: { survivors: [], totals: { ...emptyTotals, mutants: 1, killed: 1 } },
+      exitCode: 0,
+    },
     {
       status: 'nothing',
-      overrides: { survivors: [], totals: { ...sharedReport().totals, mutants: 0, survived: 0 } },
+      overrides: { survivors: [], totals: emptyTotals },
       exitCode: 0,
     },
     { status: 'survivors', overrides: {}, exitCode: 0 },
@@ -214,7 +186,7 @@ describe('runCli report', () => {
   ])('exits $exitCode for status $status', async ({ status, overrides, exitCode }) => {
     const directory = reportDirectory();
     const reportPath = join(directory, 'report.json');
-    writeFileSync(reportPath, JSON.stringify(sharedReport({ status, ...overrides })));
+    writeFileSync(reportPath, JSON.stringify({ ...survivorReportOf(), status, ...overrides }));
 
     expect((await runReport('report', reportPath)).exitCode).toBe(exitCode);
   });
@@ -224,7 +196,18 @@ describe('runCli report', () => {
     const reportPath = join(directory, 'report.json');
     const markdownPath = join(directory, 'report.md');
 
-    writeFileSync(reportPath, JSON.stringify(sharedReport()));
+    const highSurvivor = survivor({
+      line: 2,
+      column: 3,
+      endLine: 2,
+      endColumn: 4,
+      mutator: 'ConditionalExpression',
+      group: 'controlFlow',
+      original: 'a',
+      replacement: 'b',
+    });
+
+    writeFileSync(reportPath, JSON.stringify(survivorReportOf({ survivors: [highSurvivor] })));
 
     const { stdout, exitCode } = await runReport('report', reportPath, '--markdown', markdownPath);
 
@@ -260,7 +243,11 @@ describe('runCli report', () => {
     const invalidText = '{';
 
     writeFileSync(invalidJson, invalidText);
-    writeFileSync(invalidShape, JSON.stringify(sharedReport({ survivors: [{ file: 'a' }] })));
+
+    writeFileSync(
+      invalidShape,
+      JSON.stringify({ ...survivorReportOf(), survivors: [{ file: 'a' }] }),
+    );
 
     let parserMessage = '';
 
@@ -304,7 +291,7 @@ describe('runCli report', () => {
     const directory = reportDirectory();
     const reportPath = join(directory, 'report.json');
     const markdownPath = join(directory, 'report.md');
-    const report = sharedReport({ version: 1 });
+    const report = { ...survivorReportOf(), version: 1 };
 
     writeFileSync(reportPath, JSON.stringify(report));
 
@@ -347,7 +334,6 @@ describe('runCli report', () => {
     const reportPath = join(directory, 'report.json');
     const markdownPath = join(directory, 'report.md');
     const { error: _error, ...fields } = versionTwoReport;
-    const emptyTotals = { ...fields.totals, mutants: 0, killed: 0, survived: 0, falseSurvived: 0 };
     const totals = status === 'nothing' ? emptyTotals : fields.totals;
 
     const report = {
@@ -391,7 +377,7 @@ describe('runCli report', () => {
 
       writeFileSync(
         reportPath,
-        JSON.stringify(sharedReport({ survivors: [survivorAt({ [coordinate]: 0 })] })),
+        JSON.stringify(survivorReportOf({ survivors: [survivor({ [coordinate]: 0 })] })),
       );
 
       const { stdout, exitCode } = await runReport(
@@ -413,7 +399,10 @@ describe('runCli report', () => {
     const markdownPath = join(directory, 'report.md');
     const file = 'src/a\n\n# injected heading\n\nb.ts';
 
-    writeFileSync(reportPath, JSON.stringify(sharedReport({ survivors: [survivorAt({ file })] })));
+    writeFileSync(
+      reportPath,
+      JSON.stringify(survivorReportOf({ survivors: [survivor({ file })] })),
+    );
 
     const { stdout, exitCode } = await runReport('report', reportPath, '--markdown', markdownPath);
     const markdown = readFileSync(markdownPath, 'utf8');
@@ -428,14 +417,7 @@ describe('runCli report', () => {
     const directory = reportDirectory();
     const reportPath = join(directory, 'report.json');
 
-    writeFileSync(
-      reportPath,
-      JSON.stringify(
-        sharedReport({
-          survivors: [survivorAt({ file: 'src/a.ts', mutator: 'StringLiteral', group: 'literal' })],
-        }),
-      ),
-    );
+    writeFileSync(reportPath, JSON.stringify(survivorReportOf()));
 
     const without = await runReport('report', reportPath);
     const withGlob = await runReport('report', reportPath, '--low-weight', 'src/**');
@@ -461,7 +443,10 @@ describe('runCli report', () => {
     const directory = reportDirectory();
     const reportPath = join(directory, 'report.json');
 
-    writeFileSync(reportPath, JSON.stringify(sharedReport({ status: 'pass', survivors: [] })));
+    const totals = { ...emptyTotals, mutants: 1, killed: 1 };
+    const report = { ...survivorReportOf({ survivors: [], totals }), status: 'pass' };
+
+    writeFileSync(reportPath, JSON.stringify(report));
 
     try {
       const { runCli: freshRunCli } = await import('./mutationCli.ts');

@@ -3,22 +3,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import versionTwoReport from '../tests/fixtures/report-v2.json' with { type: 'json' };
+import { emptyTotals, survivor, survivorReportOf } from '../tests/survivorReportFixtures.ts';
 import type { MutationOutcome } from './mutationReport.ts';
 import { parseSurvivorReport, rankSurvivors } from './survivorReport.ts';
-import type { SharedSurvivor, SharedSurvivorReport, SurvivorEntry } from './survivorReport.ts';
+import type { SharedSurvivorReport, SurvivorEntry } from './survivorReport.ts';
 
 const readFixture = (file: string) =>
   readFileSync(new URL(`../tests/fixtures/${file}`, import.meta.url), 'utf8');
-
-const emptyVersionTwoTotals = {
-  mutants: 0,
-  killed: 0,
-  survived: 0,
-  noCoverage: 0,
-  timeout: 0,
-  invalid: 0,
-  falseSurvived: 0,
-};
 
 const fixtureReport = () => {
   const result = parseSurvivorReport(readFixture('koja-pr27-report.json'));
@@ -29,33 +20,6 @@ const fixtureReport = () => {
 
   return result.report;
 };
-
-const survivor = (fields: Partial<SharedSurvivor>): SharedSurvivor => ({
-  file: 'src/a.ts',
-  line: 1,
-  column: 1,
-  endLine: 1,
-  endColumn: 2,
-  mutator: 'StringLiteral',
-  group: 'literal',
-  original: 'x',
-  replacement: 'y',
-  covered: true,
-  ...fields,
-});
-
-const reportOf = (
-  fields: Partial<Pick<SharedSurvivorReport, 'survivors' | 'falseSurvivors'>> = {},
-) => ({
-  version: 2 as const,
-  mode: 'changed' as const,
-  status: 'survivors' as const,
-  survivors: [survivor({})],
-  falseSurvivors: [],
-  unmutated: [],
-  totals: { ...emptyVersionTwoTotals, mutants: 1, survived: 1 },
-  ...fields,
-});
 
 const lowCountsOf = (entries: SurvivorEntry[]) => {
   const counts = new Map<string, number>();
@@ -73,14 +37,16 @@ describe('parseSurvivorReport', () => {
   });
 
   it('accepts covered null and an optional function', () => {
-    const report = reportOf({ survivors: [survivor({ covered: null, function: 'isEven' })] });
+    const report = survivorReportOf({
+      survivors: [survivor({ covered: null, function: 'isEven' })],
+    });
 
     expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
   });
 
   it('rejects a report whose survivor has no group', () => {
     const { group: _group, ...withoutGroup } = survivor({});
-    const report = { ...reportOf(), survivors: [withoutGroup] };
+    const report = { ...survivorReportOf(), survivors: [withoutGroup] };
 
     const result = parseSurvivorReport(JSON.stringify(report));
 
@@ -93,7 +59,7 @@ describe('parseSurvivorReport', () => {
   });
 
   it('rejects a report whose falseSurvivors is not a list of survivors', () => {
-    const report = { ...reportOf(), falseSurvivors: [{ file: 'src/a.ts' }] };
+    const report = { ...survivorReportOf(), falseSurvivors: [{ file: 'src/a.ts' }] };
 
     const result = parseSurvivorReport(JSON.stringify(report));
 
@@ -108,7 +74,7 @@ describe('parseSurvivorReport', () => {
   it.each(['\nsrc/a.ts', 'src/a.ts\n', 'src/a.ts\r', ''])(
     'rejects the survivor file %j',
     (file) => {
-      const report = reportOf({ survivors: [survivor({ file })] });
+      const report = survivorReportOf({ survivors: [survivor({ file })] });
       const result = parseSurvivorReport(JSON.stringify(report));
 
       expect(result.kind).toBe('badShape');
@@ -123,7 +89,7 @@ describe('parseSurvivorReport', () => {
   );
 
   it('accepts a survivor file path of several characters', () => {
-    const report = reportOf({ survivors: [survivor({ file: 'src/a.ts' })] });
+    const report = survivorReportOf({ survivors: [survivor({ file: 'src/a.ts' })] });
 
     expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
   });
@@ -201,7 +167,7 @@ describe('parseSurvivorReport', () => {
 
   it('refuses version 1 survivors without end coordinates as an unsupported version', () => {
     const { endLine: _endLine, endColumn: _endColumn, ...withoutEnd } = survivor({});
-    const report = { ...reportOf(), version: 1, survivors: [withoutEnd] };
+    const report = { ...survivorReportOf(), version: 1, survivors: [withoutEnd] };
 
     expect(parseSurvivorReport(JSON.stringify(report))).toEqual({
       kind: 'unknownVersion',
@@ -248,10 +214,10 @@ describe('parseSurvivorReport', () => {
   });
 
   it.each([
-    { scenario: 'zero mutants', totals: emptyVersionTwoTotals, path: ['totals', 'mutants'] },
+    { scenario: 'zero mutants', totals: emptyTotals, path: ['totals', 'mutants'] },
     {
       scenario: 'only invalid mutants',
-      totals: { ...emptyVersionTwoTotals, mutants: 1, invalid: 1 },
+      totals: { ...emptyTotals, mutants: 1, invalid: 1 },
       path: ['totals', 'mutants'],
     },
     {
@@ -339,9 +305,9 @@ describe('parseSurvivorReport', () => {
       const falseSurvivors = hasSurvivors ? fields.falseSurvivors : [];
 
       const totalsByStatus = {
-        pass: { ...emptyVersionTwoTotals, mutants: 3, killed: 3 },
+        pass: { ...emptyTotals, mutants: 3, killed: 3 },
         survivors: fields.totals,
-        nothing: emptyVersionTwoTotals,
+        nothing: emptyTotals,
       };
 
       const report = {
@@ -385,7 +351,7 @@ describe('parseSurvivorReport', () => {
       survivors: [],
       falseSurvivors: [],
       unmutated: [],
-      totals: emptyVersionTwoTotals,
+      totals: emptyTotals,
     };
 
     expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
@@ -451,7 +417,7 @@ describe('rankSurvivors', () => {
 
   it('moves a low-weight literal to Low and a low-weight control-flow mutant from High to Medium', () => {
     const ranked = rankSurvivors(
-      reportOf({
+      survivorReportOf({
         survivors: [
           survivor({ file: 'low/a.ts', line: 1, mutator: 'StringLiteral', group: 'literal' }),
           survivor({
@@ -478,7 +444,7 @@ describe('rankSurvivors', () => {
 
   it('ranks false survivors like survivors', () => {
     const ranked = rankSurvivors(
-      reportOf({
+      survivorReportOf({
         survivors: [],
         falseSurvivors: [
           survivor({
@@ -497,7 +463,7 @@ describe('rankSurvivors', () => {
 
   it('groups survivors of different lines that share a function', () => {
     const ranked = rankSurvivors(
-      reportOf({
+      survivorReportOf({
         survivors: [
           survivor({
             file: 'src/a.ts',
@@ -525,7 +491,7 @@ describe('rankSurvivors', () => {
 
   it('sorts entries by file and line and survivors by column', () => {
     const ranked = rankSurvivors(
-      reportOf({
+      survivorReportOf({
         survivors: [
           survivor({
             file: 'src/b.ts',
@@ -575,7 +541,7 @@ describe('rankSurvivors', () => {
 
   it('raises an entry to High when a later survivor of the line has the higher rank', () => {
     const ranked = rankSurvivors(
-      reportOf({
+      survivorReportOf({
         survivors: [
           survivor({ file: 'src/a.ts', line: 5, mutator: 'StringLiteral', group: 'literal' }),
           survivor({
@@ -594,7 +560,7 @@ describe('rankSurvivors', () => {
 
   it('sorts entries by file when a file that sorts first comes later in the report', () => {
     const ranked = rankSurvivors(
-      reportOf({
+      survivorReportOf({
         survivors: [
           survivor({ file: 'src/b.ts', line: 1, mutator: 'ObjectLiteral', group: 'value' }),
           survivor({ file: 'src/c.ts', line: 1, mutator: 'ObjectLiteral', group: 'value' }),
@@ -609,7 +575,7 @@ describe('rankSurvivors', () => {
 
   it('omits the function property for a survivor without a function', () => {
     const ranked = rankSurvivors(
-      reportOf({
+      survivorReportOf({
         survivors: [
           survivor({
             file: 'src/a.ts',
