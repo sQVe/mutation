@@ -167,9 +167,9 @@ that writes version 2. If you use an adapter or a custom reader, update it to us
 shape below.
 
 When you upgrade the producer in GitHub Actions, set the report action's `command` to
-`npx --yes @sqve/mutation@0.3.0` to read version 2. If your producer still writes version 1 and
-the action uses its default command, pin `command` to `npx --yes @sqve/mutation@0.2.0` until
-you can upgrade the producer.
+`npx --yes @sqve/mutation@0.3.0` to read version 2. If your producer still writes version 1 and the
+action uses its default command, pin `command` to `npx --yes @sqve/mutation@0.2.0` until you can
+upgrade the producer.
 
 This example shows a `survivors` report. The `error` field is required when `status` is `error`.
 
@@ -195,10 +195,10 @@ This example shows a `survivors` report. The `error` field is required when `sta
   "falseSurvivors": [],
   "unmutated": [],
   "totals": {
-    "mutants": 10,
+    "mutants": 9,
     "killed": 8,
     "survived": 1,
-    "noCoverage": 1,
+    "noCoverage": 0,
     "timeout": 0,
     "invalid": 0,
     "falseSurvived": 0
@@ -230,8 +230,8 @@ A cargo-mutants survivor maps like this. The adapter writes `covered` as `null`:
 }
 ```
 
-cargo-mutants totals map `missed` to `survived`, `caught` to `killed`, `unviable` to `invalid`, and
-`noCoverage` to `0`.
+cargo-mutants totals map `missed` to `survived`, `caught` to `killed`, and `unviable` to `invalid`.
+Set `noCoverage` and `falseSurvived` to `0`.
 
 - In `audit` mode the report also has `testsWithNoUniqueKill`. It lists each test whose killed
   mutants are all killed by another test too, and each test that kills no mutant (`kills` is `[]`).
