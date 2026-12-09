@@ -233,7 +233,7 @@ describe('parseSurvivorReport', () => {
   });
 
   it('rejects an error message on a successful version 2 report', () => {
-    const text = JSON.stringify({ ...versionTwoReport, status: 'pass' });
+    const text = JSON.stringify({ ...versionTwoReport, status: 'survivors' });
 
     expect(parseSurvivorReport(text)).toMatchObject({ kind: 'badShape' });
   });
@@ -278,7 +278,10 @@ describe('parseSurvivorReport', () => {
     'reads a version 2 changed report with status %s',
     (status) => {
       const { error: _error, testsWithNoUniqueKill: _tests, ...fields } = versionTwoReport;
-      const report = { ...fields, mode: 'changed', status };
+      const hasSurvivors = status === 'survivors';
+      const survivors = hasSurvivors ? fields.survivors : [];
+      const falseSurvivors = hasSurvivors ? fields.falseSurvivors : [];
+      const report = { ...fields, mode: 'changed', status, survivors, falseSurvivors };
 
       expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
     },

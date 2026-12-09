@@ -66,11 +66,9 @@ const totalsSchema = z.object({
   invalid: z.number(),
 });
 
-const successfulStatuses = ['pass', 'survivors', 'nothing'] as const;
-
 const reportVersionOneSchema = z.object({
   version: z.literal(1),
-  status: z.enum([...successfulStatuses, 'error']),
+  status: z.enum(['pass', 'survivors', 'nothing', 'error']),
   error: z.optional(z.string()),
   survivors: z.array(survivorSchema),
   falseSurvivors: z.optional(z.array(survivorSchema)),
@@ -111,14 +109,17 @@ const reportVersionTwoBase = z.strictObject({
 });
 
 const absentError = z.never().optional();
+const emptySurvivorList = z.array(strictSurvivorSchema).length(0);
+const successfulReportBase = reportVersionTwoBase.extend({ mode: reportMode, error: absentError });
 
 const reportVersionTwoSchema = z
   .discriminatedUnion('status', [
-    reportVersionTwoBase.extend({
-      status: z.enum(successfulStatuses),
-      mode: reportMode,
-      error: absentError,
+    successfulReportBase.extend({
+      status: z.enum(['pass', 'nothing']),
+      survivors: emptySurvivorList,
+      falseSurvivors: emptySurvivorList,
     }),
+    successfulReportBase.extend({ status: z.literal('survivors') }),
     reportVersionTwoBase.extend({ status: z.literal('error'), error: z.string() }),
   ])
   .refine(

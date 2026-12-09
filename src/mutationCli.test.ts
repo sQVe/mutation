@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import versionTwoReport from '../tests/fixtures/report-v2.json' with { type: 'json' };
 import { createStrykerProject, mutantAt, reportOf } from '../tests/strykerProject.ts';
 import { runCli } from './mutationCli.ts';
 import type { CliProcess } from './mutationCli.ts';
@@ -291,6 +292,31 @@ describe('runCli report', () => {
     expect(stderr).toBe('');
     expect(stdout).toContain('::warning file=src/a.ts,');
     expect(readFileSync(markdownPath, 'utf8')).toContain('\n1 file was not mutated.\n');
+  });
+
+  it.each([
+    { status: 'pass', list: 'survivors' },
+    { status: 'nothing', list: 'falseSurvivors' },
+  ] as const)('rejects a version 2 $status report with $list', async ({ status, list }) => {
+    const directory = reportDirectory();
+    const reportPath = join(directory, 'report.json');
+    const markdownPath = join(directory, 'report.md');
+    const { error: _error, ...fields } = versionTwoReport;
+    const report = { ...fields, status, survivors: [], falseSurvivors: [], [list]: fields[list] };
+
+    writeFileSync(reportPath, JSON.stringify(report));
+
+    const { exitCode, stderr, stdout } = await runReport(
+      'report',
+      reportPath,
+      '--markdown',
+      markdownPath,
+    );
+
+    expect(exitCode).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain(`at ${list}`);
+    expect(readFileSync(markdownPath, 'utf8')).toContain('Could not read the report:');
   });
 
   it('exits 1 for a usage error', async () => {
