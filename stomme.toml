@@ -50,7 +50,7 @@ imports = ["mutationIgnorePolicy"]
 [modules.mutationReport]
 path = "src/mutationReport.ts"
 public = []
-imports = []
+imports = ["survivorReport"]
 
 [modules.mutationRun]
 path = "src/mutationRun.ts"

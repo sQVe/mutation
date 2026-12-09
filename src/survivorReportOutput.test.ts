@@ -1,42 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
+import { emptyTotals, survivor, survivorReportOf } from '../tests/survivorReportFixtures.ts';
 import { rankSurvivors } from './survivorReport.ts';
-import type { SharedSurvivor, SharedSurvivorReport } from './survivorReport.ts';
+import type { SharedSurvivorReport } from './survivorReport.ts';
 import {
   survivorReportMarkdown,
   unreadableReportMarkdown,
   warningAnnotations,
 } from './survivorReportOutput.ts';
 
-type VersionOneReport = Extract<SharedSurvivorReport, { version: 1 }>;
-
-const survivor = (fields: Partial<SharedSurvivor>): SharedSurvivor => ({
-  file: 'src/a.ts',
-  line: 1,
-  column: 1,
-  endLine: 1,
-  endColumn: 2,
-  mutator: 'StringLiteral',
-  group: 'literal',
-  original: 'x',
-  replacement: 'y',
-  covered: true,
-  ...fields,
-});
-
-const reportOf = (fields: Partial<VersionOneReport> = {}): VersionOneReport => ({
-  version: 1,
-  status: 'survivors',
-  survivors: [],
-  falseSurvivors: [],
-  totals: { mutants: 3, killed: 1, survived: 2, noCoverage: 0, timeout: 0, invalid: 0 },
-  ...fields,
-});
-
 describe('warningAnnotations', () => {
   it('orders annotations High, Medium, then Low', () => {
     const ranked = rankSurvivors(
-      reportOf({
+      survivorReportOf({
         survivors: [
           survivor({
             file: 'src/low.ts',
@@ -64,7 +40,7 @@ describe('warningAnnotations', () => {
 
   it('escapes data and property values for the workflow command', () => {
     const ranked = rankSurvivors(
-      reportOf({
+      survivorReportOf({
         survivors: [
           survivor({
             file: 'src/a,b.ts',
@@ -89,7 +65,7 @@ describe('warningAnnotations', () => {
 
   it('orders annotations by file, line, and column', () => {
     const ranked = rankSurvivors(
-      reportOf({
+      survivorReportOf({
         survivors: [
           survivor({
             file: 'src/b.ts',
@@ -130,30 +106,12 @@ describe('warningAnnotations', () => {
 
     expect(locations).toEqual(['src/a.ts:1:4', 'src/a.ts:2:1', 'src/a.ts:2:9', 'src/b.ts:1:5']);
   });
-
-  it('omits end coordinates when the survivor has none', () => {
-    const noEnd: SharedSurvivor = {
-      file: 'src/a.ts',
-      line: 1,
-      column: 1,
-      mutator: 'StringLiteral',
-      group: 'literal',
-      original: 'x',
-      replacement: 'y',
-      covered: true,
-    };
-
-    const ranked = rankSurvivors(reportOf({ survivors: [noEnd] }), []);
-
-    expect(warningAnnotations(ranked)).toEqual([
-      '::warning file=src/a.ts,line=1,col=1,title=Mutation survivor (Medium)::StringLiteral: x => y',
-    ]);
-  });
 });
 
 describe('survivorReportMarkdown', () => {
   it('starts with the marker and lists the ranks of a survivor report', () => {
-    const report = reportOf({
+    const report = survivorReportOf({
+      totals: { ...emptyTotals, mutants: 3, killed: 1, survived: 2 },
       survivors: [
         survivor({
           file: 'src/high.ts',
@@ -193,7 +151,7 @@ describe('survivorReportMarkdown', () => {
   });
 
   it('fences a text that holds backticks with a longer run', () => {
-    const report = reportOf({
+    const report = survivorReportOf({
       survivors: [
         survivor({
           file: 'src/a.ts',
@@ -212,7 +170,7 @@ describe('survivorReportMarkdown', () => {
   });
 
   it('fences a mutator name that holds a backtick and collapses its line breaks', () => {
-    const report = reportOf({
+    const report = survivorReportOf({
       survivors: [
         survivor({
           file: 'src/a.ts',
@@ -231,7 +189,7 @@ describe('survivorReportMarkdown', () => {
   });
 
   it('renders an empty snippet as plain text beside a replacement with backticks', () => {
-    const report = reportOf({
+    const report = survivorReportOf({
       survivors: [
         survivor({
           file: 'src/a.ts',
@@ -250,7 +208,7 @@ describe('survivorReportMarkdown', () => {
   });
 
   it('collapses a blank line and heading in a snippet into one line', () => {
-    const report = reportOf({
+    const report = survivorReportOf({
       survivors: [
         survivor({
           file: 'src/a.ts',
@@ -271,7 +229,7 @@ describe('survivorReportMarkdown', () => {
   });
 
   it('shows a function entry location and function name', () => {
-    const report = reportOf({
+    const report = survivorReportOf({
       survivors: [
         survivor({
           file: 'src/a.ts',
@@ -296,11 +254,13 @@ describe('survivorReportMarkdown', () => {
   });
 
   it('reports a pass with the mutant and killed counts', () => {
-    const report = reportOf({
+    const report: SharedSurvivorReport = {
+      ...survivorReportOf({
+        survivors: [],
+        totals: { ...emptyTotals, mutants: 3, killed: 1, timeout: 1, invalid: 1 },
+      }),
       status: 'pass',
-      survivors: [],
-      totals: { mutants: 3, killed: 1, survived: 0, noCoverage: 0, timeout: 1, invalid: 1 },
-    });
+    };
 
     const markdown = survivorReportMarkdown(report, rankSurvivors(report, []));
 
@@ -310,25 +270,34 @@ describe('survivorReportMarkdown', () => {
   });
 
   it('reports nothing in scope', () => {
-    const report = reportOf({ status: 'nothing', survivors: [] });
+    const report: SharedSurvivorReport = {
+      ...survivorReportOf({ survivors: [], totals: emptyTotals }),
+      status: 'nothing',
+    };
+
     const markdown = survivorReportMarkdown(report, rankSurvivors(report, []));
 
     expect(markdown).toContain('No mutants in scope.');
   });
 
   it('reports the error text', () => {
-    const report = reportOf({ status: 'error', error: 'Stryker failed', survivors: [] });
+    const report: SharedSurvivorReport = {
+      ...survivorReportOf({ survivors: [], totals: emptyTotals }),
+      status: 'error',
+      error: 'Stryker failed',
+    };
+
     const markdown = survivorReportMarkdown(report, rankSurvivors(report, []));
 
     expect(markdown).toContain('Stryker failed');
   });
 
   it('pads a snippet that starts or ends with a backtick but does not do both', () => {
-    const startsWithBacktick = reportOf({
+    const startsWithBacktick = survivorReportOf({
       survivors: [survivor({ original: '`a', replacement: 'b' })],
     });
 
-    const endsWithBacktick = reportOf({
+    const endsWithBacktick = survivorReportOf({
       survivors: [survivor({ original: 'a`', replacement: 'b' })],
     });
 
@@ -342,7 +311,7 @@ describe('survivorReportMarkdown', () => {
   });
 
   it('shows a location without a function when the entry has none', () => {
-    const report = reportOf({
+    const report = survivorReportOf({
       survivors: [
         survivor({
           file: 'src/a.ts',
@@ -360,7 +329,7 @@ describe('survivorReportMarkdown', () => {
   });
 
   it('counts more than one low survivor in the same file', () => {
-    const report = reportOf({
+    const report = survivorReportOf({
       survivors: [
         survivor({ file: 'src/low.ts', line: 1, group: 'value', covered: false }),
         survivor({ file: 'src/low.ts', line: 2, group: 'value', covered: false }),
@@ -373,7 +342,7 @@ describe('survivorReportMarkdown', () => {
   });
 
   it('omits a rank section that has no survivors', () => {
-    const mediumOnly = reportOf({
+    const mediumOnly = survivorReportOf({
       survivors: [survivor({ group: 'value', mutator: 'ObjectLiteral' })],
     });
 
@@ -382,7 +351,7 @@ describe('survivorReportMarkdown', () => {
     expect(mediumMarkdown).not.toContain('### High');
     expect(mediumMarkdown).not.toContain('### Low');
 
-    const highOnly = reportOf({
+    const highOnly = survivorReportOf({
       survivors: [survivor({ group: 'controlFlow', mutator: 'ConditionalExpression' })],
     });
 

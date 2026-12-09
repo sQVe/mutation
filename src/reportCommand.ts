@@ -100,6 +100,10 @@ const failureMessage = (failure: SurvivorReportFailure): string => {
     return `The report is not in the shared shape: ${z.prettifyError(failure.cause)}`;
   }
 
+  if (failure.version === 1) {
+    return 'Report version 1 is unsupported. Regenerate the report with @sqve/mutation 0.3.0 or a producer that writes version 2.';
+  }
+
   return `Report version ${failure.version} is unsupported. Use a reader that supports version ${failure.version}, or regenerate the report with a compatible producer.`;
 };
 

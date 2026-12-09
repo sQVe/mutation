@@ -161,12 +161,23 @@ The count includes static mutants, because Stryker finds them only after its fir
 
 ## Report
 
+Mutation 0.3.0 makes a breaking change to the JSON report format. The command writes version 2, and
+`mutation report` requires version 2. Regenerate version 1 reports with mutation 0.3.0 or a producer
+that writes version 2. If you use an adapter or a custom reader, update it to use the version 2
+shape below.
+
+When you upgrade the producer in GitHub Actions, set the report action's `command` to
+`npx --yes @sqve/mutation@0.3.0` to read version 2. If your producer still writes version 1 and the
+action uses its default command, pin `command` to `npx --yes @sqve/mutation@0.2.0` until you can
+upgrade the producer.
+
+This example shows a `survivors` report. The `error` field is required when `status` is `error`.
+
 ```json
 {
-  "version": 1,
+  "version": 2,
   "mode": "changed",
   "status": "survivors",
-  "error": "only with status error",
   "survivors": [
     {
       "file": "src/a.ts",
@@ -182,12 +193,12 @@ The count includes static mutants, because Stryker finds them only after its fir
     }
   ],
   "falseSurvivors": [],
-  "unmutated": ["src/b.ts"],
+  "unmutated": [],
   "totals": {
-    "mutants": 10,
+    "mutants": 9,
     "killed": 8,
     "survived": 1,
-    "noCoverage": 1,
+    "noCoverage": 0,
     "timeout": 0,
     "invalid": 0,
     "falseSurvived": 0
@@ -195,11 +206,11 @@ The count includes static mutants, because Stryker finds them only after its fir
 }
 ```
 
-The `version` stays `1`, and every existing field keeps its name and meaning. Every survivor, in
-`survivors` and `falseSurvivors`, has a required `group`: `controlFlow`, `value`, or `literal`. The
-producer sets it, because only the producer knows the details. `covered` is `true`, `false`, or
+Every survivor in `survivors` and `falseSurvivors` has start and end coordinates and a `group` of
+`controlFlow`, `value`, or `literal`. The producer sets the group. `covered` is `true`, `false`, or
 `null` when the producer does not know. A survivor may carry an optional `function`, the enclosing
-function name.
+function name. Reports include `unmutated`, which lists any files in scope that were left out. A
+nonempty `unmutated` list requires an `error` status.
 
 A cargo-mutants survivor maps like this. The adapter writes `covered` as `null`:
 
@@ -219,8 +230,10 @@ A cargo-mutants survivor maps like this. The adapter writes `covered` as `null`:
 }
 ```
 
-cargo-mutants totals map `missed` to `survived`, `caught` to `killed`, `unviable` to `invalid`, and
-`noCoverage` to `0`.
+Use this mapping for cargo-mutants runs that execute tests. A `--check` run only checks compilation.
+Map `total_mutants` from `outcomes.json` to `mutants`. This total includes unviable mutants. Map
+`missed` to `survived`, `caught` to `killed`, and `unviable` to `invalid`. Copy the `timeout` count
+and set `noCoverage` and `falseSurvived` to `0`.
 
 - In `audit` mode the report also has `testsWithNoUniqueKill`. It lists each test whose killed
   mutants are all killed by another test too, and each test that kills no mutant (`kills` is `[]`).

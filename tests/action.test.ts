@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it, onTestFinished } from 'vitest';
 
+import type { SharedSurvivor } from '../src/survivorReport.ts';
+import { emptyTotals, survivor, survivorReportOf } from './survivorReportFixtures.ts';
+
 interface ActionPaths {
   report: string;
   summary: string;
@@ -126,35 +129,13 @@ const actionFixture = (overrides: Record<string, string> = {}) => {
   return { directory, paths, environment };
 };
 
-const actionSurvivor = (fields: Record<string, unknown> = {}) => ({
-  file: 'src/a.ts',
-  line: 2,
-  column: 3,
-  endLine: 2,
-  endColumn: 4,
-  mutator: 'StringLiteral',
-  group: 'literal',
-  original: 'x',
-  replacement: 'y',
-  covered: true,
-  ...fields,
-});
+const writeReport = (path: string, status: 'survivors' | 'error', survivors: SharedSurvivor[]) => {
+  const totals = { ...emptyTotals, mutants: survivors.length, survived: survivors.length };
 
-const writeReport = (path: string, status: string, survivors: Record<string, unknown>[]) => {
   const report = {
-    version: 1,
+    ...survivorReportOf({ survivors, totals }),
     status,
     ...(status === 'error' ? { error: 'Stryker failed' } : {}),
-    survivors: status === 'error' ? [] : survivors,
-    falseSurvivors: [],
-    totals: {
-      mutants: survivors.length,
-      killed: 0,
-      survived: survivors.length,
-      noCoverage: 0,
-      timeout: 0,
-      invalid: 0,
-    },
   };
 
   writeFileSync(path, JSON.stringify(report));
@@ -191,8 +172,8 @@ describe('action.yml run script', () => {
     );
 
     writeReport(paths.report, 'survivors', [
-      actionSurvivor({ file: 'src/a.ts' }),
-      actionSurvivor({ file: 'spread/b.ts', line: 4, column: 5 }),
+      survivor(),
+      survivor({ file: 'spread/b.ts', line: 4, column: 5, endLine: 4, endColumn: 6 }),
     ]);
 
     const result = runAction(environment);
@@ -215,7 +196,7 @@ describe('action.yml run script', () => {
       ]),
     );
 
-    writeReport(paths.report, 'survivors', [actionSurvivor()]);
+    writeReport(paths.report, 'survivors', [survivor()]);
 
     const result = runAction(environment);
 
@@ -229,7 +210,7 @@ describe('action.yml run script', () => {
     const { paths, environment } = actionFixture();
 
     writeFileSync(paths.comments, '[]');
-    writeReport(paths.report, 'survivors', [actionSurvivor()]);
+    writeReport(paths.report, 'survivors', [survivor()]);
 
     const result = runAction(environment);
 
@@ -243,7 +224,7 @@ describe('action.yml run script', () => {
     const { paths, environment } = actionFixture({ GH_DENY: '1' });
 
     writeFileSync(paths.comments, '[]');
-    writeReport(paths.report, 'survivors', [actionSurvivor()]);
+    writeReport(paths.report, 'survivors', [survivor()]);
 
     const result = runAction(environment);
 
@@ -277,7 +258,7 @@ describe('action.yml run script', () => {
     chmodSync(fakeCommand, 0o755);
 
     writeFileSync(paths.comments, '[]');
-    writeReport(paths.report, 'survivors', [actionSurvivor()]);
+    writeReport(paths.report, 'survivors', [survivor()]);
 
     const result = runAction({
       ...environment,
