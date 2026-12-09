@@ -166,6 +166,11 @@ Mutation 0.3.0 makes a breaking change to the JSON report format. The command wr
 that writes version 2. If you use an adapter or a custom reader, update it to use the version 2
 shape below.
 
+When you upgrade the producer in GitHub Actions, set the report action's `command` to
+`npx --yes @sqve/mutation@0.3.0` to read version 2. If your producer still writes version 1 and
+the action uses its default command, pin `command` to `npx --yes @sqve/mutation@0.2.0` until
+you can upgrade the producer.
+
 This example shows a `survivors` report. The `error` field is required when `status` is `error`.
 
 ```json
