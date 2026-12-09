@@ -32,6 +32,7 @@ export const survivorRanks = ['High', 'Medium', 'Low'] as const;
 export type SurvivorRank = (typeof survivorRanks)[number];
 
 const coordinate = z.number().int().min(1);
+const optionalCoordinate = coordinate.optional();
 
 const filePath = z.string().regex(/^[^\r\n]+$/, 'needs a non-empty path without line breaks');
 
@@ -39,8 +40,8 @@ const mutantShape = {
   file: filePath,
   line: coordinate,
   column: coordinate,
-  endLine: coordinate.optional(),
-  endColumn: coordinate.optional(),
+  endLine: coordinate,
+  endColumn: coordinate,
   mutator: z.string(),
   group: z.enum(mutantGroups),
   original: z.string(),
@@ -49,7 +50,12 @@ const mutantShape = {
 };
 
 const survivorShape = { ...mutantShape, covered: z.nullable(z.boolean()) };
-const survivorSchema = z.object(survivorShape);
+
+const survivorSchema = z.object({
+  ...survivorShape,
+  endLine: optionalCoordinate,
+  endColumn: optionalCoordinate,
+});
 
 const totalsSchema = z.object({
   mutants: z.number(),
@@ -73,20 +79,22 @@ const reportVersionOneSchema = z.object({
 
 const strictSurvivorSchema = z.strictObject(survivorShape);
 const killSchema = z.strictObject(mutantShape);
+const auditFile = z.string().min(1);
 
 const auditTestSchema = z.strictObject({
-  file: z.string(),
+  file: auditFile,
   test: z.string(),
   kills: z.array(killSchema),
 });
 
 const count = z.number().int().nonnegative();
-const reportMode = z.enum(['changed', 'audit']).nullable();
+const reportMode = z.enum(['changed', 'audit']);
+const nullableReportMode = reportMode.nullable();
 const optionalAuditTests = z.array(auditTestSchema).optional();
 
 const reportVersionTwoBase = z.strictObject({
   version: z.literal(2),
-  mode: reportMode,
+  mode: nullableReportMode,
   survivors: z.array(strictSurvivorSchema),
   falseSurvivors: z.array(strictSurvivorSchema),
   unmutated: z.array(z.string()),
@@ -108,6 +116,7 @@ const reportVersionTwoSchema = z
   .discriminatedUnion('status', [
     reportVersionTwoBase.extend({
       status: z.enum(successfulStatuses),
+      mode: reportMode,
       error: absentError,
     }),
     reportVersionTwoBase.extend({ status: z.literal('error'), error: z.string() }),
@@ -134,7 +143,8 @@ export type SharedSurvivorReport =
   | z.infer<typeof reportVersionOneSchema>
   | z.infer<typeof reportVersionTwoSchema>;
 
-const reportVersionSchema = z.object({ version: z.number() });
+const reportVersion = z.number().int().positive();
+const reportVersionSchema = z.object({ version: reportVersion });
 
 export const parseSurvivorReport = (text: string): SurvivorReportResult => {
   let value: unknown;

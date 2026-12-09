@@ -232,15 +232,28 @@ describe('runCli report', () => {
     const directory = reportDirectory();
     const invalidJson = join(directory, 'invalid.json');
     const invalidShape = join(directory, 'shape.json');
+    const invalidText = '{';
 
-    writeFileSync(invalidJson, '{');
+    writeFileSync(invalidJson, invalidText);
     writeFileSync(invalidShape, JSON.stringify(sharedReport({ survivors: [{ file: 'a' }] })));
+
+    let parserMessage = '';
+
+    try {
+      JSON.parse(invalidText);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) {
+        throw error;
+      }
+
+      parserMessage = error.message;
+    }
 
     const badJson = await runReport('report', invalidJson);
     const badShape = await runReport('report', invalidShape);
 
     expect(badJson).toMatchObject({ exitCode: 1, stdout: '' });
-    expect(badJson.stderr).toMatch(/^The report is not valid JSON: .+/);
+    expect(badJson.stderr).toBe(`The report is not valid JSON: ${parserMessage}\n`);
     expect(badShape).toMatchObject({ exitCode: 1, stdout: '' });
     expect(badShape.stderr).toMatch(/^The report is not in the shared shape:[\s\S]+survivors\[0\]/);
   });

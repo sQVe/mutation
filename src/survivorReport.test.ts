@@ -137,10 +137,61 @@ describe('parseSurvivorReport', () => {
     expect(result).toHaveProperty('cause.issues', [expect.objectContaining({ path: ['version'] })]);
   });
 
+  it.each([-1, 0, 2.5, Number.MAX_SAFE_INTEGER + 1])(
+    'reports invalid numeric version %s as a malformed header',
+    (version) => {
+      const text = JSON.stringify({ ...versionTwoReport, version });
+      const result = parseSurvivorReport(text);
+
+      expect(result.kind).toBe('badShape');
+
+      expect(result).toHaveProperty('cause.issues', [
+        expect.objectContaining({ path: ['version'] }),
+      ]);
+    },
+  );
+
   it('preserves every saved field of a version 2 audit report', () => {
     const text = readFixture('report-v2.json');
 
     expect(parseSurvivorReport(text)).toEqual({ kind: 'report', report: versionTwoReport });
+  });
+
+  it('requires both end coordinates for version 2 survivors and audit kills', () => {
+    const text = JSON.stringify(versionTwoReport, (key, value: unknown) => {
+      if (key === 'endLine' || key === 'endColumn') {
+        return undefined;
+      }
+
+      return value;
+    });
+
+    const result = parseSurvivorReport(text);
+
+    const paths = [
+      ['survivors', 0],
+      ['falseSurvivors', 0],
+      ['testsWithNoUniqueKill', 0, 'kills', 0],
+    ];
+
+    expect(result.kind).toBe('badShape');
+
+    for (const path of paths) {
+      expect(result).toHaveProperty(
+        'cause.issues',
+        expect.arrayContaining([
+          expect.objectContaining({ path: [...path, 'endLine'] }),
+          expect.objectContaining({ path: [...path, 'endColumn'] }),
+        ]),
+      );
+    }
+  });
+
+  it('continues reading version 1 survivors without end coordinates', () => {
+    const { endLine: _endLine, endColumn: _endColumn, ...withoutEnd } = survivor({});
+    const report = { ...reportOf(), survivors: [withoutEnd] };
+
+    expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
   });
 
   it('rejects unknown keys at every level of a version 2 report', () => {
@@ -207,6 +258,22 @@ describe('parseSurvivorReport', () => {
     expect(parseSurvivorReport(text)).toMatchObject({ kind: 'badShape' });
   });
 
+  it('rejects an empty test file in a version 2 audit report', () => {
+    const testsWithNoUniqueKill = versionTwoReport.testsWithNoUniqueKill.map((test) => ({
+      ...test,
+      file: '',
+    }));
+
+    const text = JSON.stringify({ ...versionTwoReport, testsWithNoUniqueKill });
+    const result = parseSurvivorReport(text);
+
+    expect(result.kind).toBe('badShape');
+
+    expect(result).toHaveProperty('cause.issues', [
+      expect.objectContaining({ path: ['testsWithNoUniqueKill', 0, 'file'] }),
+    ]);
+  });
+
   it.each(['pass', 'survivors', 'nothing'])(
     'reads a version 2 changed report with status %s',
     (status) => {
@@ -222,6 +289,23 @@ describe('parseSurvivorReport', () => {
     const report = { ...fields, mode: null };
 
     expect(parseSurvivorReport(JSON.stringify(report))).toEqual({ kind: 'report', report });
+  });
+
+  it('rejects a version 2 pass report with no mode', () => {
+    const { error: _error, testsWithNoUniqueKill: _tests, ...fields } = versionTwoReport;
+
+    const text = JSON.stringify({
+      ...fields,
+      mode: null,
+      status: 'pass',
+      survivors: [],
+      falseSurvivors: [],
+    });
+
+    const result = parseSurvivorReport(text);
+
+    expect(result.kind).toBe('badShape');
+    expect(result).toHaveProperty('cause.issues', [expect.objectContaining({ path: ['mode'] })]);
   });
 });
 
