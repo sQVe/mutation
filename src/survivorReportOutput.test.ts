@@ -8,6 +8,8 @@ import {
   warningAnnotations,
 } from './survivorReportOutput.ts';
 
+type VersionOneReport = Extract<SharedSurvivorReport, { version: 1 }>;
+
 const survivor = (fields: Partial<SharedSurvivor>): SharedSurvivor => ({
   file: 'src/a.ts',
   line: 1,
@@ -22,7 +24,7 @@ const survivor = (fields: Partial<SharedSurvivor>): SharedSurvivor => ({
   ...fields,
 });
 
-const reportOf = (fields: Partial<SharedSurvivorReport> = {}): SharedSurvivorReport => ({
+const reportOf = (fields: Partial<VersionOneReport> = {}): VersionOneReport => ({
   version: 1,
   status: 'survivors',
   survivors: [],

@@ -1,9 +1,11 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import versionTwoReport from '../tests/fixtures/report-v2.json' with { type: 'json' };
 import { createStrykerProject, mutantAt, reportOf } from '../tests/strykerProject.ts';
 import { runCli } from './mutationCli.ts';
 import type { CliProcess } from './mutationCli.ts';
@@ -51,7 +53,7 @@ describe('runCli', () => {
     expect(writes).toBe(1);
     expect(output.endsWith('}\n')).toBe(true);
     expect(output).toBe(`${JSON.stringify(report, undefined, 2)}\n`);
-    expect(report).toMatchObject({ mode: 'audit', status: 'survivors' });
+    expect(report).toMatchObject({ version: 1, mode: 'audit', status: 'survivors' });
     expect(report.survivors.map(({ file }) => file)).toEqual(['src/math.ts']);
     expect(exitCode).toBe(0);
   });
@@ -63,7 +65,7 @@ describe('runCli', () => {
 
     const { report, exitCode } = await runWith(project.root, 'changed', 'HEAD');
 
-    expect(report).toMatchObject({ mode: 'changed', status: 'survivors' });
+    expect(report).toMatchObject({ version: 1, mode: 'changed', status: 'survivors' });
     expect(exitCode).toBe(2);
   });
 
@@ -88,7 +90,7 @@ describe('runCli', () => {
 
     const { report, exitCode } = await runWith(project.root, 'explode');
 
-    expect(report).toMatchObject({ mode: null, status: 'error', survivors: [] });
+    expect(report).toMatchObject({ version: 1, mode: null, status: 'error', survivors: [] });
     expect(report.error).toContain('explode');
     expect(exitCode).toBe(1);
   });
@@ -231,12 +233,102 @@ describe('runCli report', () => {
     const directory = reportDirectory();
     const invalidJson = join(directory, 'invalid.json');
     const invalidShape = join(directory, 'shape.json');
+    const invalidText = '{';
 
-    writeFileSync(invalidJson, '{');
+    writeFileSync(invalidJson, invalidText);
     writeFileSync(invalidShape, JSON.stringify(sharedReport({ survivors: [{ file: 'a' }] })));
 
-    expect((await runReport('report', invalidJson)).exitCode).toBe(1);
-    expect((await runReport('report', invalidShape)).exitCode).toBe(1);
+    let parserMessage = '';
+
+    try {
+      JSON.parse(invalidText);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) {
+        throw error;
+      }
+
+      parserMessage = error.message;
+    }
+
+    const badJson = await runReport('report', invalidJson);
+    const badShape = await runReport('report', invalidShape);
+
+    expect(badJson).toMatchObject({ exitCode: 1, stdout: '' });
+    expect(badJson.stderr).toBe(`The report is not valid JSON: ${parserMessage}\n`);
+    expect(badShape).toMatchObject({ exitCode: 1, stdout: '' });
+    expect(badShape.stderr).toMatch(/^The report is not in the shared shape:[\s\S]+survivors\[0\]/);
+  });
+
+  it('prints the version and the fix for an unsupported report in stderr and Markdown', async () => {
+    const markdownPath = join(reportDirectory(), 'report.md');
+    const fixture = new URL('../tests/fixtures/report-unknown-version.json', import.meta.url);
+    const reportPath = fileURLToPath(fixture);
+
+    const reason =
+      'Report version 3 is unsupported. Use a reader that supports version 3, or regenerate the report with a compatible producer.';
+
+    expect(await runReport('report', reportPath, '--markdown', markdownPath)).toEqual({
+      exitCode: 1,
+      stdout: '',
+      stderr: `${reason}\n`,
+    });
+
+    expect(readFileSync(markdownPath, 'utf8')).toContain(`Could not read the report: ${reason}`);
+  });
+
+  it('renders the saved error from a version 2 report', async () => {
+    const markdownPath = join(reportDirectory(), 'report.md');
+    const fixture = new URL('../tests/fixtures/report-v2.json', import.meta.url);
+    const reportPath = fileURLToPath(fixture);
+
+    const { exitCode, stderr, stdout } = await runReport(
+      'report',
+      reportPath,
+      '--markdown',
+      markdownPath,
+    );
+
+    expect(exitCode).toBe(1);
+    expect(stderr).toBe('');
+    expect(stdout).toContain('::warning file=src/a.ts,');
+    expect(readFileSync(markdownPath, 'utf8')).toContain('\n1 file was not mutated.\n');
+  });
+
+  it.each([
+    { status: 'pass', list: 'survivors' },
+    { status: 'pass', list: 'unmutated' },
+    { status: 'nothing', list: 'falseSurvivors' },
+  ] as const)('rejects a version 2 $status report with $list', async ({ status, list }) => {
+    const directory = reportDirectory();
+    const reportPath = join(directory, 'report.json');
+    const markdownPath = join(directory, 'report.md');
+    const { error: _error, ...fields } = versionTwoReport;
+    const emptyTotals = { ...fields.totals, mutants: 0, killed: 0, survived: 0, falseSurvived: 0 };
+    const totals = status === 'nothing' ? emptyTotals : fields.totals;
+
+    const report = {
+      ...fields,
+      status,
+      survivors: [],
+      falseSurvivors: [],
+      unmutated: [],
+      totals,
+      [list]: fields[list],
+    };
+
+    writeFileSync(reportPath, JSON.stringify(report));
+
+    const { exitCode, stderr, stdout } = await runReport(
+      'report',
+      reportPath,
+      '--markdown',
+      markdownPath,
+    );
+
+    expect(exitCode).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain(`at ${list}`);
+    expect(readFileSync(markdownPath, 'utf8')).toContain('Could not read the report:');
   });
 
   it('exits 1 for a usage error', async () => {
