@@ -242,6 +242,27 @@ describe('parseSurvivorReport', () => {
     );
   });
 
+  it.each([
+    { scenario: 'zero mutants', totals: emptyVersionTwoTotals, path: ['totals', 'mutants'] },
+    {
+      scenario: 'only invalid mutants',
+      totals: { ...emptyVersionTwoTotals, mutants: 1, invalid: 1 },
+      path: ['totals', 'mutants'],
+    },
+    {
+      scenario: 'more kills than mutants',
+      totals: { ...versionTwoReport.totals, killed: 4 },
+      path: ['totals'],
+    },
+  ])('rejects a version 2 survivors report with $scenario', ({ totals, path }) => {
+    const { error: _error, ...fields } = versionTwoReport;
+    const report = { ...fields, status: 'survivors', unmutated: [], totals };
+    const result = parseSurvivorReport(JSON.stringify(report));
+
+    expect(result.kind).toBe('badShape');
+    expect(result).toHaveProperty('cause.issues', [expect.objectContaining({ path })]);
+  });
+
   it('rejects an error message on a successful version 2 report', () => {
     const text = JSON.stringify({ ...versionTwoReport, status: 'survivors', unmutated: [] });
 

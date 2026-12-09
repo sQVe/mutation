@@ -303,7 +303,8 @@ describe('runCli report', () => {
     const reportPath = join(directory, 'report.json');
     const markdownPath = join(directory, 'report.md');
     const { error: _error, ...fields } = versionTwoReport;
-    const totals = status === 'nothing' ? { ...fields.totals, mutants: 0 } : fields.totals;
+    const emptyTotals = { ...fields.totals, mutants: 0, killed: 0, survived: 0, falseSurvived: 0 };
+    const totals = status === 'nothing' ? emptyTotals : fields.totals;
 
     const report = {
       ...fields,

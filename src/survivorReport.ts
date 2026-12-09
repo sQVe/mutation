@@ -135,6 +135,19 @@ const reportVersionTwoSchema = z
     path: ['survivors'],
     message: 'A survivors report must list at least one survivor or false survivor.',
   })
+  .refine(({ status, totals }) => status !== 'survivors' || totals.mutants > totals.invalid, {
+    path: ['totals', 'mutants'],
+    message: 'A survivors report must count at least one valid mutant.',
+  })
+  .refine(
+    ({ totals }) => {
+      const { mutants, ...categories } = totals;
+      const counts = Object.values(categories);
+
+      return counts.every((categoryCount) => categoryCount <= mutants);
+    },
+    { path: ['totals'], message: 'A mutant category cannot exceed the mutant total.' },
+  )
   .refine(({ status, totals }) => status !== 'nothing' || totals.mutants === 0, {
     path: ['totals', 'mutants'],
     message: 'A report with nothing in scope must count zero mutants.',
