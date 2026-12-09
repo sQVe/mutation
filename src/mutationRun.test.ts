@@ -251,6 +251,24 @@ describe('runStrykerReport', () => {
       response: { rawReport: '{"files":{"src/a.ts":{"mutants":[{"mutatorName":"x"}]}}}' },
       error: /unusable report/,
     },
+    ...[
+      { field: 'static', value: 'yes', expected: 'static must be a boolean' },
+      { field: 'coveredBy', value: 'test-1', expected: 'coveredBy must be a list of test ids' },
+      { field: 'killedBy', value: ['test-1', 2], expected: 'killedBy must be a list of test ids' },
+      {
+        field: 'testsCompleted',
+        value: -1,
+        expected: 'testsCompleted must be a non-negative integer',
+      },
+    ].map(({ field, value, expected }) => ({
+      name: `a mutant with an invalid ${field}`,
+      response: {
+        rawReport: JSON.stringify({
+          files: { 'src/a.ts': { mutants: [{ ...mutantAt(1), [field]: value }] } },
+        }),
+      },
+      error: new RegExp(expected),
+    })),
     { name: 'no report', response: {}, error: /mutation\.json/ },
     {
       name: 'a Pending mutant',

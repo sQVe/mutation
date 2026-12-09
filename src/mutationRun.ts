@@ -24,7 +24,7 @@ import {
   vitestFolderConfigSource,
 } from './mutationConfig.ts';
 import type { StrykerConfig } from './mutationConfig.ts';
-import { mergeStrykerReports, mutantStatuses, withPlannedTests } from './mutationReport.ts';
+import { mergeStrykerReports, strykerReportSchema, withPlannedTests } from './mutationReport.ts';
 import type { Mutant, MutationMode, StrykerReport } from './mutationReport.ts';
 import { groupByFolder, mutatePatterns, unitTestFiles } from './mutationScope.ts';
 import type { FileScope } from './mutationScope.ts';
@@ -44,40 +44,6 @@ export interface StrykerRun {
   sameFolderTests: boolean;
   mutantsOf: Map<string, InstrumentedMutants>;
 }
-
-const reportSchema = z.looseObject({
-  config: z.optional(
-    z.looseObject({
-      ignoreStatic: z.optional(z.boolean()),
-      testRunner: z.optional(z.string()),
-      vitest: z.optional(z.looseObject({ related: z.optional(z.boolean()) })),
-    }),
-  ),
-  files: z.record(
-    z.string(),
-    z.looseObject({
-      mutants: z.array(
-        z.looseObject({
-          mutatorName: z.string(),
-          replacement: z.string(),
-          status: z.enum(mutantStatuses, {
-            error: ({ input }) => `unknown mutant status ${JSON.stringify(input)}`,
-          }),
-          location: z.object({
-            start: z.object({ line: z.number(), column: z.number() }),
-            end: z.object({ line: z.number(), column: z.number() }),
-          }),
-        }),
-      ),
-    }),
-  ),
-  testFiles: z.optional(
-    z.record(
-      z.string(),
-      z.looseObject({ tests: z.array(z.looseObject({ id: z.string(), name: z.string() })) }),
-    ),
-  ),
-});
 
 // Stryker runs from the project, so its bin resolves from there.
 const strykerBin = (root: string) => {
@@ -129,15 +95,13 @@ export const viteUrlOf = (root: string): string => {
 };
 
 const parseReport = (reportPath: string): StrykerReport => {
-  const parsed = reportSchema.safeParse(JSON.parse(readFileSync(reportPath, 'utf8')));
+  const parsed = strykerReportSchema.safeParse(JSON.parse(readFileSync(reportPath, 'utf8')));
 
   if (!parsed.success) {
     throw new Error(`Stryker wrote an unusable report: ${z.prettifyError(parsed.error)}`);
   }
 
-  // SAFETY: reportSchema checks every field that StrykerReport types and keeps the rest.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the report is Stryker output.
-  return withPlannedTests(parsed.data as StrykerReport);
+  return withPlannedTests(parsed.data);
 };
 
 const ownerCanReadWriteAndOpen = 0o700;

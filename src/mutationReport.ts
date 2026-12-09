@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 export type MutationMode = 'changed' | 'audit';
 
 export type MutationStatus = 'pass' | 'survivors' | 'nothing' | 'error';
@@ -7,26 +9,6 @@ export type MutantGroup = 'controlFlow' | 'value' | 'literal';
 export interface MutantLocation {
   start: { line: number; column: number };
   end: { line: number; column: number };
-}
-
-export interface Mutant {
-  mutatorName: string;
-  replacement: string;
-  status: MutantStatus;
-  location: MutantLocation;
-  static?: boolean;
-  coveredBy?: string[];
-  killedBy?: string[];
-  testsCompleted?: number;
-  // The tests Stryker planned for a static mutant in its own run, set before runs are merged.
-  plannedTests?: number;
-}
-
-// The part of Stryker's JSON report this module reads.
-export interface StrykerReport {
-  config?: { ignoreStatic?: boolean; testRunner?: string; vitest?: { related?: boolean } };
-  files: Record<string, { mutants: Mutant[] }>;
-  testFiles?: Record<string, { tests: { id: string; name: string }[] }>;
 }
 
 export interface Survivor {
@@ -85,6 +67,68 @@ export interface MutationFacts {
   error?: string;
 }
 
+export const mutantStatuses = [
+  'Killed',
+  'Survived',
+  'NoCoverage',
+  'Timeout',
+  'CompileError',
+  'RuntimeError',
+  'Ignored',
+] as const;
+
+export type MutantStatus = (typeof mutantStatuses)[number];
+
+const completedTestCount = z
+  .number()
+  .int()
+  .nonnegative({ error: 'testsCompleted must be a non-negative integer' });
+
+export const mutantSchema = z.looseObject({
+  mutatorName: z.string(),
+  replacement: z.string(),
+  status: z.enum(mutantStatuses, {
+    error: ({ input }) => `unknown mutant status ${JSON.stringify(input)}`,
+  }),
+  location: z.object({
+    start: z.object({ line: z.number(), column: z.number() }),
+    end: z.object({ line: z.number(), column: z.number() }),
+  }),
+  static: z.optional(z.boolean({ error: 'static must be a boolean' })),
+  coveredBy: z.optional(
+    z.array(z.string({ error: 'coveredBy must be a list of test ids' }), {
+      error: 'coveredBy must be a list of test ids',
+    }),
+  ),
+  killedBy: z.optional(
+    z.array(z.string({ error: 'killedBy must be a list of test ids' }), {
+      error: 'killedBy must be a list of test ids',
+    }),
+  ),
+  testsCompleted: z.optional(completedTestCount),
+});
+
+export type Mutant = z.infer<typeof mutantSchema> & { plannedTests?: number };
+
+export const strykerReportSchema = z.looseObject({
+  config: z.optional(
+    z.looseObject({
+      ignoreStatic: z.optional(z.boolean()),
+      testRunner: z.optional(z.string()),
+      vitest: z.optional(z.looseObject({ related: z.optional(z.boolean()) })),
+    }),
+  ),
+  files: z.record(z.string(), z.looseObject({ mutants: z.array(mutantSchema) })),
+  testFiles: z.optional(
+    z.record(
+      z.string(),
+      z.looseObject({ tests: z.array(z.looseObject({ id: z.string(), name: z.string() })) }),
+    ),
+  ),
+});
+
+export type StrykerReport = z.infer<typeof strykerReportSchema>;
+
 const controlFlowMutators = new Set([
   'ConditionalExpression',
   'EqualityOperator',
@@ -106,18 +150,6 @@ export const groupOfMutator = (mutatorName: string): MutantGroup => {
 
   return 'value';
 };
-
-export const mutantStatuses = [
-  'Killed',
-  'Survived',
-  'NoCoverage',
-  'Timeout',
-  'CompileError',
-  'RuntimeError',
-  'Ignored',
-] as const;
-
-export type MutantStatus = (typeof mutantStatuses)[number];
 
 const prefixedIds = (mutant: Mutant, prefixed: (id: string) => string): Mutant => {
   const { coveredBy, killedBy, ...rest } = mutant;
