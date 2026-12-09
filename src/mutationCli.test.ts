@@ -188,7 +188,9 @@ describe('runCli report', () => {
     const reportPath = join(directory, 'report.json');
     writeFileSync(reportPath, JSON.stringify({ ...survivorReportOf(), status, ...overrides }));
 
-    expect((await runReport('report', reportPath)).exitCode).toBe(exitCode);
+    const result = await runReport('report', reportPath);
+
+    expect(result).toMatchObject({ exitCode, stderr: '' });
   });
 
   it('prints one warning per survivor and writes Markdown when asked', async () => {
