@@ -52,7 +52,7 @@
     "prepack": "pnpm build"
   },
   "dependencies": {
-    "minimatch": "11.0.8",
+    "minimatch": "11.0.10",
     "zod": "4.6.6"
   },
   "devDependencies": {
