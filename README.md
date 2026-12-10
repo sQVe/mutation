@@ -314,7 +314,7 @@ jobs:
           cache: pnpm
       # Install the project's dependencies, @sqve/mutation and Stryker included.
       - run: pnpm install --frozen-lockfile
-      # The report job decides the result, so a run with survivors must not stop this job.
+      # Survivors exit successfully; command errors fail this job.
       - run: pnpm exec mutation changed "$baseSha" > "$RUNNER_TEMP/mutation.json"
         env:
           baseSha: ${{ github.event.pull_request.base.sha }}
