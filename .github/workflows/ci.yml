@@ -53,7 +53,7 @@ jobs:
         env:
           baseSha: ${{ github.event.pull_request.base.sha }}
         # The report step decides the result, so a survivor run must not fail here.
-        run: node src/cli.ts changed "$baseSha" > "$RUNNER_TEMP/mutation.json" || true
+        run: node src/cli.ts changed "$baseSha" > "$RUNNER_TEMP/mutation.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

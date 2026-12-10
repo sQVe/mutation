@@ -61,7 +61,7 @@ describe('runCli', () => {
     expect(exitCode).toBe(0);
   });
 
-  it('exits 2 for changed survivors', async () => {
+  it('exits 0 for changed survivors', async () => {
     const project = await projectWithSurvivor();
 
     await project.write({ 'src/math.ts': 'export const negate = (v: number) => -v + 0;\n' });
@@ -70,7 +70,7 @@ describe('runCli', () => {
 
     expect(report).toMatchObject({ version: 2, mode: 'changed', status: 'survivors' });
     expect(parseSurvivorReport(output)).toEqual({ kind: 'report', report });
-    expect(exitCode).toBe(2);
+    expect(exitCode).toBe(0);
   });
 
   it('reads options from the arguments', async () => {
