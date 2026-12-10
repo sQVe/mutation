@@ -168,7 +168,7 @@ describe.each(['vitest', 'bun'] as const)('mutation changed with the %s runner',
       const { status, report } = runCommand(repository, ['--same-folder-tests', 'changed', 'HEAD']);
 
       expect(report.error).toBeUndefined();
-      expect(status).toBe(2);
+      expect(status).toBe(0);
       expect(report.status).toBe('survivors');
       expect(report.totals).toMatchObject({ mutants: 2, killed: 1, survived: 1, noCoverage: 0 });
       expect(survivorLines(report)).toEqual(['src/math/math.ts:1 ArithmeticOperator true']);
@@ -241,7 +241,7 @@ describe('mutation changed on one tracked file', () => {
       const { status, report } = runCommand(repository, ['changed', 'HEAD']);
 
       expect(report.error).toBeUndefined();
-      expect(status).toBe(2);
+      expect(status).toBe(0);
 
       expect(report.survivors).toEqual([
         {
@@ -278,7 +278,7 @@ describe('mutation changed on one tracked file', () => {
       const { status, report } = runCommand(repository, ['changed', 'HEAD']);
 
       expect(report.error).toBeUndefined();
-      expect(status).toBe(2);
+      expect(status).toBe(0);
       expect(report.totals).toMatchObject({ mutants: 2, killed: 0, survived: 2, noCoverage: 0 });
       expect(report.unmutated).toEqual([]);
     },
@@ -381,7 +381,7 @@ describe('mutation of static mutants without ignoreStatic', () => {
       const { status, report } = runCommand(repository, args);
 
       expect(report.error).toBeUndefined();
-      expect(status).toBe(2);
+      expect(status).toBe(0);
       expect(report.status).toBe('survivors');
       expect(report.totals).toMatchObject({ mutants: 2, survived: 2, falseSurvived: 0 });
       expect(report.falseSurvivors).toEqual([]);
@@ -453,7 +453,7 @@ describe('mutation of static mutants that complete fewer tests', () => {
       const { status, report } = runCommand(repository, ['changed', 'HEAD']);
 
       expect(report.error).toBeUndefined();
-      expect(status).toBe(2);
+      expect(status).toBe(0);
       expect(report.status).toBe('survivors');
       expect(report.survivors).toEqual([]);
       expect(report.totals).toMatchObject({ mutants: 1, survived: 0, falseSurvived: 1 });

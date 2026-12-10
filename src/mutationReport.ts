@@ -326,9 +326,9 @@ const auditList = (facts: MutationFacts) =>
 const unmutatedMessage = (unmutated: string[]) =>
   `${unmutated.length} file(s) were not mutated: the mutant cap left them out, or Stryker selected none of their mutants.`;
 
-const survivorsStatus = (mode: MutationMode) => ({
+const survivorsStatus = () => ({
   status: 'survivors' as const,
-  exitCode: mode === 'changed' ? 2 : 0,
+  exitCode: 0,
 });
 
 // Decides the status and exit code from the facts of one run.
@@ -392,7 +392,7 @@ export const buildMutationReport = (
   }
 
   if (survivors.length + falseSurvivors.length > 0) {
-    const { status, exitCode } = survivorsStatus(facts.mode);
+    const { status, exitCode } = survivorsStatus();
 
     return { report: { ...report, status }, exitCode };
   }

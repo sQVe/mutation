@@ -111,7 +111,7 @@ describe('mutate in changed mode', () => {
     expect(report.status).toBe('survivors');
     expect(report.survivors.map(({ file, line }) => `${file}:${line}`)).toEqual(['src/math.ts:3']);
     expect(report.survivors[0]?.original).toBe('expo');
-    expect(exitCode).toBe(2);
+    expect(exitCode).toBe(0);
   });
 
   it('mutates the whole of an untracked file', async () => {

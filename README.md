@@ -155,8 +155,7 @@ The count includes static mutants, because Stryker finds them only after its fir
 
 | Code | Meaning                                                                   |
 | ---- | ------------------------------------------------------------------------- |
-| 0    | `pass`, `nothing`, or survivors in `audit` mode                           |
-| 2    | `survivors` in `changed` mode                                             |
+| 0    | `pass`, `nothing`, or `survivors` in either mode                          |
 | 1    | `error`: usage, Stryker failure, unmutated files, or only invalid mutants |
 
 ## Report
@@ -254,7 +253,7 @@ and set `noCoverage` and `falseSurvived` to `0`.
   have made a test file throw while Vitest loaded it, or it may have made a test skip itself, such
   as with `it.skipIf`. Stryker's report does not tell the two apart. `falseSurvivors` lists them in
   the shape of `survivors`. They are not in `survivors` or `totals.survived`, but they change the
-  status like survivors: `survivors`, and exit code 2 in `changed` mode. Check each one by hand. The
+  status like survivors: `survivors`, and exit code 0 in either mode. Check each one by hand. The
   Bun runner scores a load failure as `Killed`, so it has none.
 
 ## Report command
@@ -315,8 +314,8 @@ jobs:
           cache: pnpm
       # Install the project's dependencies, @sqve/mutation and Stryker included.
       - run: pnpm install --frozen-lockfile
-      # The report job decides the result, so a run with survivors must not stop this job.
-      - run: pnpm exec mutation changed "$baseSha" > "$RUNNER_TEMP/mutation.json" || true
+      # Survivors exit successfully; command errors fail this job.
+      - run: pnpm exec mutation changed "$baseSha" > "$RUNNER_TEMP/mutation.json"
         env:
           baseSha: ${{ github.event.pull_request.base.sha }}
       - uses: actions/upload-artifact@v4

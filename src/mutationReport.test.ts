@@ -119,14 +119,14 @@ describe('buildMutationReport', () => {
       name: 'a survivor in changed mode',
       facts: factsOf({ 'src/a.ts': [mutant({})] }),
       status: 'survivors',
-      exitCode: 2,
+      exitCode: 0,
       unmutated: [],
     },
     {
       name: 'an uncovered mutant in changed mode',
       facts: factsOf({ 'src/a.ts': [mutant({ status: 'NoCoverage' })] }),
       status: 'survivors',
-      exitCode: 2,
+      exitCode: 0,
       unmutated: [],
     },
     {
@@ -279,7 +279,7 @@ describe('buildMutationReport with false survivors', () => {
     expect(report.falseSurvivors).toHaveLength(1);
     expect(report.totals).toMatchObject({ mutants: 1, survived: 0, falseSurvived: 1 });
     expect(report.status).toBe('survivors');
-    expect(exitCode).toBe(2);
+    expect(exitCode).toBe(0);
   });
 
   it('keeps a false survivor from changing the status of an audit', () => {
@@ -419,7 +419,7 @@ describe('buildMutationReport with merged runs', () => {
 
     expect(report.survivors).toHaveLength(2);
     expect(report.falseSurvivors).toEqual([]);
-    expect(exitCode).toBe(2);
+    expect(exitCode).toBe(0);
   });
 
   it('records the covering tests of a run on its static mutants', () => {
