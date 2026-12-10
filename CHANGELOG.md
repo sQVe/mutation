@@ -1,5 +1,69 @@
 # @sqve/mutation
 
+## 0.3.0
+
+### Minor Changes
+
+- [#15](https://github.com/sQVe/mutation/pull/15)
+  [`46b7b54`](https://github.com/sQVe/mutation/commit/46b7b54b2d852192f659e4da260b54f95c678a87)
+  Thanks [@sQVe](https://github.com/sQVe)! - Move the shared run settings into the package. A
+  project config now holds only what is particular to it, and a value the project sets still wins.
+
+  - `concurrency` defaults to `25%` of the CPU count. Stryker's own `cpuCount - 1` starts a test
+    runner per core, which timed out mutants on a large monorepo.
+  - `timeoutMS: 20000`, `timeoutFactor: 4`, and `dryRunTimeoutMinutes: 20`.
+  - `fileLogLevel: 'off'`.
+  - `tempDirName: '.stryker/tmp'`, `cleanTempDir: true`, `incremental: true`, and
+    `incrementalFile: '.stryker/incremental.json'`, so runs reuse earlier results and leave no temp
+    directory behind. `audit` and `--same-folder-tests` runs turn `incremental` off, because they
+    must not reuse another run's result.
+  - `coverageAnalysis: 'perTest'`.
+
+  The temp directory and the incremental file live under `.stryker/`, so ignore that folder in Git.
+  The report holds only the mutants of the current diff, because Stryker's incremental file can add
+  a result from an earlier run.
+
+- [#32](https://github.com/sQVe/mutation/pull/32)
+  [`253930b`](https://github.com/sQVe/mutation/commit/253930bbe69ec380adfc295c63ef6b74cc37ea88)
+  Thanks [@sQVe](https://github.com/sQVe)! - Breaking change: write JSON report version 2 and
+  require it in `mutation report`. Regenerate version 1 reports with mutation 0.3.0 or a producer
+  that writes version 2.
+
+### Patch Changes
+
+- [#18](https://github.com/sQVe/mutation/pull/18)
+  [`5f81e76`](https://github.com/sQVe/mutation/commit/5f81e76d9dddc61001fffc39ffcfc3b4b828a92e)
+  Thanks [@sQVe](https://github.com/sQVe)! - Follow the `@sqve/stomme-ts-style` house rules in the
+  code. Behavior does not change.
+
+- [#29](https://github.com/sQVe/mutation/pull/29)
+  [`8de21b9`](https://github.com/sQVe/mutation/commit/8de21b996806d83ab2d38bb431af064372cb1ea4)
+  Thanks [@sQVe](https://github.com/sQVe)! - Include Vitest tests from in-root folders whose names
+  start with dots.
+
+- [#30](https://github.com/sQVe/mutation/pull/30)
+  [`f17ec31`](https://github.com/sQVe/mutation/commit/f17ec3174df86d528cd642176c919a6678009621)
+  Thanks [@sQVe](https://github.com/sQVe)! - Validate the Stryker report fields used by mutation
+  reporting.
+
+- [#31](https://github.com/sQVe/mutation/pull/31)
+  [`0300491`](https://github.com/sQVe/mutation/commit/03004911c6cdf5f190069a79b10c582ad24b8dce)
+  Thanks [@sQVe](https://github.com/sQVe)! - Read version 2 mutation reports with strict validation.
+  Unsupported report versions explain how to choose a compatible reader or regenerate the report.
+
+- [#24](https://github.com/sQVe/mutation/pull/24)
+  [`cf2f969`](https://github.com/sQVe/mutation/commit/cf2f9693ab52ee30a36f75657bd932d495ed8c49)
+  Thanks [@sQVe](https://github.com/sQVe)! - Give each Stryker run its own temporary folder as
+  `TMPDIR`, `TMP`, and `TEMP`, and remove it after the run, whether Stryker succeeds or fails.
+  Folders that tests create in `os.tmpdir()` no longer stay behind when Stryker kills a test that
+  hangs. If the command cannot remove the folder, it names the folder on stderr and still writes the
+  report.
+
+- [#33](https://github.com/sQVe/mutation/pull/33)
+  [`68e15f7`](https://github.com/sQVe/mutation/commit/68e15f7f2ba047d4fc293f3583d204a4abfc9270)
+  Thanks [@sQVe](https://github.com/sQVe)! - Changed mode now exits successfully when mutants
+  survive, matching audit mode.
+
 ## 0.2.0
 
 ### Minor Changes
