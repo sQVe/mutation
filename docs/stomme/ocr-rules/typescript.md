@@ -40,7 +40,8 @@ Follow [ADR 0008](../shared/adr/0008-backwards-compatibility.md) for compatibili
 Follow [ADR 0009](../shared/adr/0009-advisory-review-signals.md) for size review signals.
 
 - One function, one job. Split anything that does two.
-- Review functions over 60 lines, files over 500 lines, and functions with more than 4 parameters.
+- Review test files over 1,000 lines and other files over 500 lines.
+- Review functions over 60 lines or with more than 4 parameters.
 - Keep related control flow and state together when splitting hurts traceability.
 - Do not add inheritance or parameter objects only to meet a size threshold.
 - Extract a phase or callback when its name and boundary make the caller clearer.
@@ -126,7 +127,11 @@ Follow [ADR 0005](../shared/adr/0005-results-and-parse-once.md) for results, err
 - Infer types from the repository's schema library, such as TypeBox `Static<typeof Schema>`, before
   you write a type guard by hand.
 - A type guard must check every claim its type makes.
-- Brand a primitive only when a concrete signature shows a real risk of mixing values up.
+- Brand a non-identifier primitive only when a concrete signature shows a real risk of mixing
+  values up.
+- Validate every identifier at its boundary and pass the validated value inward. Give it its own
+  type only when a concrete signature shows a real risk of mixing values up. Construct that type
+  only through a validating function at the boundary.
 - Use `satisfies` instead of `as` to check a literal without widening it.
 - Let TypeScript infer return types for internal functions. Annotate a return type only when
   inference fails or when you can point to a caller that needs the annotated type.

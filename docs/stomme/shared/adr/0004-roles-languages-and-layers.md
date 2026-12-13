@@ -19,9 +19,8 @@ and mislead others.
 
 ## Decision
 
-Each project declares one language, an unordered set of framework layers, and paths for a fixed set
-of shared roles in `stomme.toml`. Shared rules name roles and languages. Capability names stay with
-the project.
+Each project declares an unordered set of framework layers and paths for its shared roles in
+`stomme.toml`. Shared rules name roles and languages. Capability names stay with the project.
 
 ### Roles
 
@@ -51,8 +50,7 @@ another workspace package by its name. A role's folder may have any name.
 
 ### Language
 
-The only supported language is `typescript`. It has one coding guide, and its language rules apply
-to TypeScript projects.
+TypeScript is the only supported language. `stomme.toml` has no `language` field.
 
 ### Layers
 
@@ -66,16 +64,15 @@ A framework layer adds rules for one framework. A project selects its layers as 
   so two layers that replace the same one conflict.
 - A layer's rule may allow a layer that requires it to replace that rule in named roles. A layer
   replaces another layer's rule only where that rule allows it.
-- A layer belongs to one language. Selecting a layer of another language is an error.
 - Conflicts count in both directions, even when only one layer declares the conflict.
 - A layer that requires another layer does not add it. A missing required layer is an error, so the
   selection stays under the project's control.
 - Layer order never changes meaning.
-- A project that uses a framework without its layer fails `layer-declared`. Each layer names the
-  signal that detects its use, and use through any other signal is not detected.
+- When the CLI detects a framework whose layer is missing, `layer-declared` reports it. Only layers
+  with a detection signal take part in this check.
 
-A wrong language, a conflicting pair, or an unknown layer is a broken installation, not an absent
-one. Rejecting these choices keeps fallback behavior from hiding invalid shared rules.
+An unknown or repeated layer, or a layer without a required layer, is a broken installation.
+Rejecting these choices keeps fallback behavior from hiding invalid shared rules.
 
 ## Consequences
 

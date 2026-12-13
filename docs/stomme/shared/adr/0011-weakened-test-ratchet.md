@@ -19,15 +19,16 @@ a baseline outside the change, so the change cannot approve its own weakening.
 `stomme check` reports one rule, `weakened-test`, for a change that adds a test skip, adds a lint or
 type-check suppression, or deletes a test case against the target branch.
 
-The check compares the working tree with the resolved target ref, as [ADR
-0010](./0010-recorded-violations.md) does for recorded violations. The implicit remote-tracking ref
+The check compares the working tree with the merge base of `HEAD` and the resolved target ref, as
+[ADR 0010](./0010-recorded-violations.md) does for recorded violations. A test that the target
+gained after the change forked is not the change's to delete. The implicit remote-tracking ref
 stays strict, so a tag cannot stand in for the fetched branch. An explicit `--base` accepts any
 revision expression. A missing target ref fails the check, because a skipped gate would let a change
 pass unreviewed.
 
 The check identifies a test case by its file and its name. A rename therefore counts as a deleted
-case, while a move to another file does not. A deleted case is reported at the line that the target
-branch declares.
+case, while a move to another file does not. A deleted case is reported at its line in the merge
+base.
 
 Detection is bounded text matching on the added lines of the change and on the declarations in both
 trees. It is not a parser for each test framework.
@@ -38,11 +39,20 @@ checkout always has a commit, so the gate still runs where it can compare.
 The problems carry no key. `[[violations]]` entries need a key, so a weakened test cannot be
 recorded as current debt. The change must fix it.
 
+A test case deleted together with the behavior it covered is a valid change. The approval for it
+lives outside the commit: the pull request label `stomme:deleted-tests`. The check reads the labels
+from the GitHub event payload in `GITHUB_EVENT_PATH`, with no token or network call. With the label,
+the check drops deleted-case problems only. Skips and suppressions stay reported, because a removed
+behavior never needs one. Without a readable pull request event, such as in a local run, a deleted
+case fails. A project's CI must list the `labeled` and `unlabeled` pull request types, so a label
+change reruns the check.
+
 ## Consequences
 
 ### Positive
 
 - A change cannot accept its own weakened test by editing a baseline in the same commit.
+- A solo owner can approve a deleted case, and the approval is visible on the pull request.
 - One rule holds the three forms, so a project cannot keep one form enforced and another recorded.
 - A rename is visible as a deleted case, and a move stays allowed.
 - The text rules are small and need no test-framework dependency.
@@ -51,8 +61,10 @@ recorded as current debt. The change must fix it.
 
 - The check needs the target branch in the local Git repository, and CI must fetch it.
 - Text matching misses forms that a real parser would see, such as a test name on another line.
-- A local branch behind the target can report a target-only test as an apparent deletion.
 - The check cannot record an accepted skip or suppression, so a project must fix the change.
+- Anyone who can label the pull request can approve a deleted case, the author included.
+- A pull request that edits its own workflow can set `GITHUB_EVENT_PATH` and approve its deletions,
+  as such an edit can bypass any check the workflow runs. Review workflow changes.
 
 ## Alternatives considered
 
@@ -73,6 +85,18 @@ or a deleted test is a choice in the current change, and a key would let the cha
 A snapshot file in the repository could list the current skips and cases. This was rejected because
 the change can edit the snapshot in the same commit as the code it hides. Comparing with the target
 branch removes that self-approval.
+
+### An approving review instead of a label
+
+A review that approves the pull request would prove that a second person agreed. This was rejected
+because GitHub forbids approving your own pull request, so a solo owner could never approve a
+deletion. Reading the review state also needs an API call and a token.
+
+### An approval in a workflow input or environment variable
+
+A variable could tell the check to accept deleted cases. This was rejected because the variable
+lives in the committed workflow, so the change could approve itself. A `workflow_dispatch` input
+does not run on pull requests.
 
 ### A parser per test framework
 

@@ -36,7 +36,8 @@ Follow [ADR 0008](./adr/0008-backwards-compatibility.md) for compatibility and s
 Follow [ADR 0009](./adr/0009-advisory-review-signals.md) for size review signals.
 
 - One function, one job. Split anything that does two.
-- Review functions over 60 lines, files over 500 lines, and functions with more than 4 parameters.
+- Review test files over 1,000 lines and other files over 500 lines.
+- Review functions over 60 lines or with more than 4 parameters.
 - Keep related control flow and state together when splitting hurts traceability.
 - Do not add inheritance or parameter objects only to meet a size threshold.
 - Extract a phase or callback when its name and boundary make the caller clearer.

@@ -25,11 +25,15 @@ behavior.
   follow the decision.
 - Code and tests state behavior.
 - `docs/` holds only what no feature owns: the documentation index, the development guide, the
-  coding guide, and the ADRs. A project lists any other document it needs in a bounded field in
-  `stomme.toml`, such as a QA guide for agents or a record of local changes to vendored code. Such a
-  document names checks, settings, or changes and their reasons, and it explains no feature.
+  coding guide, and the ADRs. List other documents in `extra_docs` under `[exceptions]` in
+  `stomme.toml`. Use project-relative paths to existing files under `docs/` and outside
+  `docs/stomme/`, with no `..` path segments. These documents name checks, settings, or changes and
+  their reasons. Examples include a QA guide for agents or a record of local changes to vendored
+  code.
 - The root README introduces the project and links to the rest. Topic details go in `docs/` and are
   linked from the documentation index.
+- A published package may keep a usage reference for its public interface in its README, because
+  the README ships with the package and gives its users a direct entry point.
 - Shared decisions live in these shared ADRs. A project's `docs/adr/` holds only its own decisions,
   numbered on their own.
 
@@ -74,7 +78,8 @@ last commit. Numbers are never reused. Git keeps the history, and `git show
 
 ### Negative
 
-- Readers who want current behavior must read the code and tests.
+- Readers who want details beyond a published package's usage reference must read the code and tests.
+- A published package's usage reference can repeat behavior from code and tests, and drift from it.
 - A reader who wants a guided tour of a feature does not get one.
 - Every change to a decision must update its ADR in the same change, or the ADR drifts from the code.
 - The reasoning behind an earlier version of a decision lives only in Git history.
