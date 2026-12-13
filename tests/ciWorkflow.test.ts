@@ -43,4 +43,18 @@ describe('ci.yml mutation jobs', () => {
     expect(report).toMatch(/ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}\n/);
     expect(report).not.toContain('cache:');
   });
+
+  it('keeps label reruns from canceling normal CI or running mutation jobs', () => {
+    expect(workflowText).toMatch(
+      /group: ci-\$\{\{ github\.ref \}\}-\$\{\{ github\.event\.action != 'labeled' && github\.event\.action != 'unlabeled' \}\}/,
+    );
+
+    expect(jobText('mutation')).toContain(
+      "if: github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'unlabeled'",
+    );
+
+    expect(jobText('mutation-report')).toContain(
+      "if: always() && github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'unlabeled'",
+    );
+  });
 });
