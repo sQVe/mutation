@@ -43,8 +43,16 @@ empty, and `refs/remotes/origin/main` otherwise. The full ref keeps a tag named 
 replacing the fetched target. GitHub Actions sets `GITHUB_BASE_REF` in pull request runs. An empty
 value counts as unset, because GitHub sets it to an empty string on push and schedule runs.
 
-If the ref does not resolve, or `git` cannot run, the check reports one `violation-growth` problem
-that names the ref and tells the reader to fetch it. It never skips this gate. If the target branch
+The check reads the file at the merge base of `HEAD` and the ref, the commit the change forked
+from. Entries that the target branch added or removed after that commit belong to other changes, so
+a branch behind the target, or a release tag checked after `main` moved on, compares only its own
+work.
+
+This gate and `weakened-test` compare with one resolved target. If the ref does not resolve, or
+shares no commit with `HEAD`, `stomme check` reports one `weakened-test` problem that names the ref
+and tells the reader to fetch it, and this gate reports nothing more. A folder outside a repository,
+or a repository with no commit, has no target yet, so both gates report nothing. A `git` that cannot
+run fails the run with its cause. It never skips this gate. If the target branch
 has no `stomme.toml`, the project is adopting the rules and the gate reports nothing.
 
 The check reads only the target `violations` array as `(path, rule, key)` strings. It ignores every
@@ -53,7 +61,7 @@ strings produces one `violation-growth` problem naming the ref. Each current ent
 list lacks produces one `violation-growth` problem naming the entry. This catches an added entry and
 an entry the target branch removed.
 
-An empty list never reads the target branch. A project's CI must fetch the target branch before it
+An empty list never reads the target `stomme.toml`. A project's CI must fetch the target branch before it
 runs the check. With `actions/checkout` this means `fetch-depth: 0`. A project needs no flag or
 wrapper to pass the base.
 

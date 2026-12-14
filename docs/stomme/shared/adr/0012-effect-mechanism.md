@@ -27,7 +27,7 @@ package that imports `effect` or an `effect/*` module. The `effect` layer's guid
 ### Where Effect applies
 
 A function that does I/O, or that fails in a way its caller handles, returns an `Effect`. Its full
-type shows what it can fail with and which services it reaches. A function whose body is a
+type shows its typed failures and required services. A function whose body is a
 generator is defined with `Effect.fn`, so each call gets a named span and stack frame. Domain
 calculations stay plain functions, so most rules are tested without Effect. Only an entry point and
 tests run an `Effect`.
@@ -47,18 +47,18 @@ Schema parses untrusted data once, where it enters.
 
 ### Services
 
-A side effect is a service that code yields where it uses it, so the services type lists a
-function's effects. The entry point provides the layers once. In the `ui` and `app` roles, a layer
+A service is yielded where code uses it, so the services type lists a function's required services.
+The entry point provides the layers once. In the `ui` and `app` roles, a layer
 that requires `effect` may replace this rule, because a UI component can own a service's lifetime.
 
 ### Tests
 
 A test runs an `Effect` with `it.effect` from `@effect/vitest`, which gives each test its own scope,
 a test clock, and schema-based property tests. Each test provides its own layers, so no service
-state carries from one test to the next. Code that touches files runs against a scoped temporary
-directory and the real platform layer. A test fakes one service operation only for an outcome the
-real boundary cannot produce. The shared `vitest` preset treats `it.effect` as a test and bans its
-focused and skipped forms.
+state carries from one test to the next. File tests use the real platform layer and follow the file
+rules in [ADR 0007](./0007-test-placement-and-fakes.md). A test fakes one service operation only for
+an outcome the real boundary cannot produce. The shared `vitest` preset treats `it.effect` as a test
+and bans its focused and skipped forms.
 
 ### Diagnostics
 
@@ -72,7 +72,7 @@ the check, so the code follows the forms that Effect recommends. The layer's sta
 
 ### Positive
 
-- A signature shows a function's failures and its side effects, and the compiler checks both.
+- A signature shows a function's typed failures and required services, and the compiler checks both.
 - File access, processes, and the clock come from one library.
 - The principles of ADRs 0005 and 0006 hold unchanged.
 

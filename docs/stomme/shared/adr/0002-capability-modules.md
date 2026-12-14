@@ -21,7 +21,7 @@ how a project names them and which directions they may take.
 
 ## Decision
 
-Shared code in a project forms a closed list of capability modules, and an import table owned by the
+Shared production code forms a closed list of capability modules. An import table owned by the
 project allows one direction between them. The project keeps the list and the table in a bounded
 field in `stomme.toml`, and a check refuses any use that crosses the table. Naming the modules and
 their edges in one place gives every agent the same answer to "where does this go" and "may this use
@@ -31,8 +31,13 @@ that".
 
 - A capability module owns one job, such as a store, a parser, or a client for an outside service.
   Its name is the project's choice.
-- The table lists each module and the modules it may use. A module not in the table has no shared
-  code to offer, so a new shared file joins a listed module or the change adds a row.
+- The table lists each module and the modules it may use. A new shared production file joins a listed
+  module or the change adds a row.
+- Test support under `tests/` needs no module row when it is outside the source root. In a package,
+  put `tests/` beside `src/`. Without a `package.json`, the module-table check treats a file's
+  nearest `src/` ancestor as its source root.
+- Production code must not import test support. This is part of the project-local `fixture-import`
+  rule.
 - An edge that keeps the table's directions is a table edit. An edge that reverses a listed direction
   needs a project ADR.
 - When the check reports a use, change the table or the module list instead of silencing the check.

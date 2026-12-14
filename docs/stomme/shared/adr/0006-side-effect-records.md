@@ -26,10 +26,14 @@ allows.
 
 ### Narrow effects
 
-- A module names only the effects it uses, and its signature shows them.
+- A module names only the effects it uses. Its signature shows effects its mechanism represents as
+  requirements.
 - Code that uses an effect does not build its production version.
 - Tests replace only the effects a module uses, with fakes and a fake clock.
-- A long-running effect accepts a cancellation signal that its owner sets.
+- A long-running effect is a network call, a child process, or a wait loop. It accepts a
+  cancellation signal that its owner sets.
+- Reading the environment is an effect that a module names. In Effect, a module names it with
+  `Config`, and the entry point provides `ConfigProvider`.
 
 ### Outside tools
 
@@ -49,7 +53,7 @@ syntax, so an argument can change the command.
 
 ### Positive
 
-- A function signature shows which effects a module can reach.
+- A function signature shows which effects its mechanism represents as requirements.
 - Tests pass only the fakes a module uses, and record calls to assert after the action.
 - A project that uses a library with its own effect mechanism follows the same principles without a
   second style.
