@@ -6,8 +6,11 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { commitAll, createStrykerProject, mutantAt, reportOf } from '../tests/strykerProject.ts';
 import type { StrykerResponse } from '../tests/strykerProject.ts';
+import type { Command } from './commandParser.ts';
 import { instrumentScope, mutate } from './mutation.ts';
-import type { Command } from './mutationScope.ts';
+
+type ChangedCommand = Extract<Command, { mode: 'changed' }>;
+type AuditCommand = Extract<Command, { mode: 'audit' }>;
 
 const projectWith = async (path: string, content: string) => {
   const directory = await mkdtemp(join(tmpdir(), 'mutation-instrument-'));
@@ -68,14 +71,14 @@ const strykerProjectWith = (
     responses,
   );
 
-const changed = (overrides: Partial<Command> = {}): Command => ({
+const changed = (overrides: Partial<ChangedCommand> = {}): ChangedCommand => ({
   mode: 'changed',
-  paths: [],
+  base: 'HEAD',
   sameFolderTests: false,
   ...overrides,
 });
 
-const audit = (paths: string[], overrides: Partial<Command> = {}): Command => ({
+const audit = (paths: string[], overrides: Partial<AuditCommand> = {}): AuditCommand => ({
   mode: 'audit',
   paths,
   sameFolderTests: false,

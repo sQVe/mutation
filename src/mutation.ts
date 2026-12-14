@@ -6,6 +6,7 @@ import { Instrumenter } from '@stryker-mutator/instrumenter';
 import { noopLogger } from '@stryker-mutator/util';
 import { z } from 'zod';
 
+import type { Command } from './commandParser.ts';
 import { configSchema, withSharedDefaults } from './mutationConfig.ts';
 import type { StrykerConfig } from './mutationConfig.ts';
 import { enabledIgnorers, unsupportedIgnorerError } from './mutationIgnorePolicy.ts';
@@ -26,7 +27,7 @@ import {
   rejectedAuditPaths,
   unreportedFiles,
 } from './mutationScope.ts';
-import type { Command, FileScope } from './mutationScope.ts';
+import type { FileScope } from './mutationScope.ts';
 
 const maxGitOutput = Number.POSITIVE_INFINITY;
 
@@ -176,7 +177,7 @@ export const mutate = async (
 
   const scopes =
     command.mode === 'changed'
-      ? changedFiles(root, command.base ?? 'HEAD', isProduction)
+      ? changedFiles(root, command.base, isProduction)
       : auditFiles(root, cwd, command.paths, isProduction);
 
   const mutantsOf = new Map<string, InstrumentedMutants>();

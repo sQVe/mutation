@@ -1,7 +1,7 @@
+import { parseCommand } from './commandParser.ts';
 import { errorMessageOf } from './errorMessage.ts';
 import { failedMutationReport } from './mutationReport.ts';
 import type { MutationMode, MutationOutcome } from './mutationReport.ts';
-import { parseCommand } from './mutationScope.ts';
 import { runReportCommand } from './reportCommand.ts';
 
 export interface CliProcess {

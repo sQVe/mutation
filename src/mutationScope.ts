@@ -6,16 +6,6 @@ export type GlobMatcher = (path: string, glob: string) => boolean;
 
 type PathFunctions = Pick<typeof posix, 'relative' | 'resolve' | 'sep'>;
 
-export interface Command {
-  mode: 'changed' | 'audit';
-  base?: string;
-  paths: readonly string[];
-  // Undefined means no cap.
-  maxMutants?: number;
-  sameFolderTests: boolean;
-  configPath?: string;
-}
-
 export interface LineRange {
   start: number;
   end: number;
@@ -322,100 +312,6 @@ export const unitTestFiles = (folder: string, entries: readonly string[]): strin
     .filter((entry) => entry.endsWith('.test.ts') || entry.endsWith('.test.tsx'))
     .toSorted()
     .map((entry) => posix.join(folder, entry));
-
-const usageText =
-  'Usage: mutation [--same-folder-tests] [--max-mutants <n>] [--config <path>] changed <base> | audit <path>...';
-
-const valueOptions = new Set(['--max-mutants', '--config']);
-
-const takeOptions = (argv: readonly string[]) => {
-  const positionals: string[] = [];
-  const options = new Map<string, string>();
-  let sameFolderTests = false;
-
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index] ?? '';
-
-    if (argument === '--same-folder-tests') {
-      sameFolderTests = true;
-
-      continue;
-    }
-
-    if (argument.startsWith('-') && !valueOptions.has(argument)) {
-      throw new Error(`Unknown option "${argument}". ${usageText}`);
-    }
-
-    if (!valueOptions.has(argument)) {
-      positionals.push(argument);
-
-      continue;
-    }
-
-    const value = argv[index + 1];
-
-    if (value === undefined) {
-      throw new Error(`${argument} needs a value.`);
-    }
-
-    options.set(argument, value);
-    index += 1;
-  }
-
-  return { positionals, options, sameFolderTests };
-};
-
-const parseMaxMutants = (text: string | undefined) => {
-  if (text === undefined) {
-    return undefined;
-  }
-
-  const maxMutants = Number(text);
-
-  if (text.trim() === '' || !Number.isInteger(maxMutants) || maxMutants < 1) {
-    throw new Error('--max-mutants takes a positive integer.');
-  }
-
-  return maxMutants;
-};
-
-// Every refusal throws its own error.
-export const parseCommand = (argv: readonly string[]): Command => {
-  const { positionals, options, sameFolderTests } = takeOptions(argv);
-  const [mode, ...rest] = positionals;
-  const maxMutants = parseMaxMutants(options.get('--max-mutants'));
-  const configPath = options.get('--config');
-
-  const extra = {
-    sameFolderTests,
-    ...(maxMutants === undefined ? {} : { maxMutants }),
-    ...(configPath === undefined ? {} : { configPath }),
-  };
-
-  if (mode === 'changed') {
-    const [base] = rest;
-
-    if (base === undefined) {
-      throw new Error('changed needs a base. Usage: mutation changed <base>');
-    }
-
-    if (rest.length > 1) {
-      throw new Error('changed takes one base only.');
-    }
-
-    return { mode, base, paths: [], ...extra };
-  }
-
-  if (mode === 'audit') {
-    if (rest.length === 0) {
-      throw new Error('audit needs at least one path. Usage: mutation audit <path>...');
-    }
-
-    return { mode, paths: rest, ...extra };
-  }
-
-  throw new Error(`Unknown mode "${mode ?? ''}". ${usageText}`);
-};
 
 // Returns the reason a config's `mutate` list cannot select files, or undefined when it can.
 export const mutateConfigError = (mutate: unknown, configPath: string): string | undefined => {
