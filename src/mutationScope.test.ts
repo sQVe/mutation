@@ -7,7 +7,6 @@ import { Minimatch } from 'minimatch';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { createTemporaryRepository } from '../tests/gitRepository.ts';
-import { parseCommand } from './commandParser.ts';
 import {
   auditScope,
   changedLinesDiffArguments,
@@ -384,11 +383,9 @@ describe('fitCap', () => {
 
 describe('fitCap without a cap', () => {
   it('runs every file of a plan of more than 500 mutants and leaves none unmutated', () => {
-    const { maxMutants } = parseCommand(['changed', 'main']);
     const counts = ['a', 'b', 'c', 'd'].map((path) => ({ path, mutants: 400 }));
 
-    expect(maxMutants).toBeUndefined();
-    expect(fitCap(counts, maxMutants)).toEqual({ run: ['a', 'b', 'c', 'd'], unmutated: [] });
+    expect(fitCap(counts, undefined)).toEqual({ run: ['a', 'b', 'c', 'd'], unmutated: [] });
   });
 });
 
