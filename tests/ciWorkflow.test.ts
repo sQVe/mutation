@@ -44,6 +44,12 @@ describe('ci.yml mutation jobs', () => {
     expect(report).not.toContain('cache:');
   });
 
+  it('runs CI when a pull request label is added or removed', () => {
+    expect(workflowText).toContain(
+      '  pull_request:\n    types: [opened, synchronize, reopened, labeled, unlabeled]',
+    );
+  });
+
   it('keeps label reruns from canceling normal CI or running mutation jobs', () => {
     expect(workflowText).toMatch(
       /group: ci-\$\{\{ github\.ref \}\}-\$\{\{ github\.event\.action != 'labeled' && github\.event\.action != 'unlabeled' \}\}/,
