@@ -10,6 +10,11 @@ path = "src/cli.ts"
 public = []
 imports = ["mutationCli"]
 
+[modules.commandParser]
+path = "src/commandParser.ts"
+public = []
+imports = []
+
 [modules.errorMessage]
 path = "src/errorMessage.ts"
 public = []
@@ -19,6 +24,7 @@ imports = []
 path = "src/mutation.ts"
 public = []
 imports = [
+  "commandParser",
   "mutationConfig",
   "mutationIgnorePolicy",
   "mutationIgnorer",
@@ -30,7 +36,7 @@ imports = [
 [modules.mutationCli]
 path = "src/mutationCli.ts"
 public = []
-imports = ["errorMessage", "mutation", "mutationReport", "mutationScope", "reportCommand"]
+imports = ["commandParser", "errorMessage", "mutation", "mutationReport", "reportCommand"]
 
 [modules.mutationConfig]
 path = "src/mutationConfig.ts"

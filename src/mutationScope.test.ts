@@ -7,6 +7,7 @@ import { Minimatch } from 'minimatch';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { createTemporaryRepository } from '../tests/gitRepository.ts';
+import { parseCommand } from './commandParser.ts';
 import {
   auditScope,
   changedLinesDiffArguments,
@@ -18,7 +19,6 @@ import {
   isProductionFile,
   mutateConfigError,
   mutatePatterns,
-  parseCommand,
   rejectedAuditPaths,
   rootRelative,
   unitTestFiles,
@@ -393,6 +393,16 @@ describe('fitCap without a cap', () => {
 });
 
 describe('changedLinesDiffArguments', () => {
+  it('turns off textconv filters so the diff holds the file text', () => {
+    expect(changedLinesDiffArguments('HEAD')).toContain('--no-textconv');
+  });
+
+  it('stops Git from reading the base as an option', () => {
+    const args = changedLinesDiffArguments('--name-only');
+
+    expect(args.indexOf('--end-of-options')).toBe(args.indexOf('--name-only') - 1);
+  });
+
   it('keeps separate hunks whatever the user diff settings say', async () => {
     const root = await createTemporaryRepository(onTestFinished);
 
@@ -438,69 +448,6 @@ describe('countedMutants', () => {
     ];
 
     expect(fitCap(counts, 2)).toEqual({ run: ['b'], unmutated: [] });
-  });
-});
-
-describe('parseCommand', () => {
-  it.each([
-    {
-      name: 'changed with a base',
-      argv: ['changed', 'main'],
-      command: { mode: 'changed', base: 'main', paths: [], sameFolderTests: false },
-    },
-    {
-      name: 'audit with paths, a cap, and a config',
-      argv: ['audit', 'a.ts', 'b.ts', '--max-mutants', '7', '--config', 'c.json'],
-      command: {
-        mode: 'audit',
-        paths: ['a.ts', 'b.ts'],
-        maxMutants: 7,
-        configPath: 'c.json',
-        sameFolderTests: false,
-      },
-    },
-    {
-      name: 'the same-folder switch before the mode',
-      argv: ['--same-folder-tests', 'changed', 'main'],
-      command: { mode: 'changed', base: 'main', paths: [], sameFolderTests: true },
-    },
-  ])('parses $name', ({ argv, command }) => {
-    expect(parseCommand(argv)).toEqual(command);
-  });
-
-  it.each([
-    { name: 'a missing base', argv: ['changed'], error: 'changed needs a base' },
-    {
-      name: 'an extra argument',
-      argv: ['changed', 'a', 'b'],
-      error: 'changed takes one base only.',
-    },
-    { name: 'no paths', argv: ['audit'], error: 'audit needs at least one path' },
-    { name: 'an unknown mode', argv: ['fix', 'a'], error: 'Unknown mode "fix"' },
-    { name: 'no mode', argv: [], error: 'Unknown mode ""' },
-    { name: 'a cap of 0', argv: ['changed', 'a', '--max-mutants', '0'], error: 'positive integer' },
-    {
-      name: 'a cap of -1',
-      argv: ['changed', 'a', '--max-mutants', '-1'],
-      error: 'positive integer',
-    },
-    {
-      name: 'a cap of 1.5',
-      argv: ['changed', 'a', '--max-mutants', '1.5'],
-      error: 'positive integer',
-    },
-    {
-      name: 'a cap of abc',
-      argv: ['changed', 'a', '--max-mutants', 'abc'],
-      error: 'positive integer',
-    },
-    {
-      name: 'an option with no value',
-      argv: ['changed', 'a', '--config'],
-      error: '--config needs a value.',
-    },
-  ])('refuses $name', ({ argv, error }) => {
-    expect(() => parseCommand(argv)).toThrow(error);
   });
 });
 
@@ -652,26 +599,6 @@ describe('glob characters in paths', () => {
     expect(pattern).toBe('lib/[[]id].js');
     expect(match(pattern ?? '', path)).toBe(true);
     expect(match(pattern ?? '', 'lib/i.js')).toBe(false);
-  });
-});
-
-describe('parseCommand option refusals', () => {
-  it.each([
-    { name: 'an unknown flag as the base', argv: ['changed', '--name-only'] },
-    { name: 'an unknown flag after the base', argv: ['changed', 'main', '--stat'] },
-    { name: 'an unknown flag as an audit path', argv: ['audit', '-x'] },
-  ])('refuses $name with its own error', ({ argv }) => {
-    expect(() => parseCommand(argv)).toThrow('Unknown option');
-  });
-
-  it('turns off textconv filters so the diff holds the file text', () => {
-    expect(changedLinesDiffArguments('HEAD')).toContain('--no-textconv');
-  });
-
-  it('stops Git from reading the base as an option', () => {
-    const args = changedLinesDiffArguments('--name-only');
-
-    expect(args.indexOf('--end-of-options')).toBe(args.indexOf('--name-only') - 1);
   });
 });
 
