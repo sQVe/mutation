@@ -3,7 +3,7 @@ import type { Mutant, StrykerReport } from './mutationReport.ts';
 import type { DiffHunk, FileScope, LineRange } from './mutationScope.ts';
 
 export interface BaselineComparisonContext {
-  testAffectedPaths: ReadonlySet<string>;
+  basePaths: ReadonlyMap<string, string>;
   hunksByFile: ReadonlyMap<string, readonly DiffHunk[]>;
   productionRangesByFile: ReadonlyMap<string, readonly LineRange[]>;
 }
@@ -78,7 +78,7 @@ export const baselineScopesForSurvivors = (
 ): FileScope[] => {
   const scopes: FileScope[] = [];
 
-  for (const path of [...context.testAffectedPaths].toSorted()) {
+  for (const path of [...context.basePaths.keys()].toSorted()) {
     const file = report.files[path];
 
     if (file === undefined) {
@@ -110,7 +110,7 @@ export const baselineScopesForSurvivors = (
     }
 
     if (ranges.length > 0) {
-      scopes.push({ path, ranges: mergeRanges(ranges) });
+      scopes.push({ path: context.basePaths.get(path) ?? path, ranges: mergeRanges(ranges) });
     }
   }
 
@@ -192,11 +192,13 @@ export const filterReportWithBaseline = (
   const preExisting: string[] = [];
 
   for (const [path, file] of Object.entries(currentReport.files)) {
-    if (!context.testAffectedPaths.has(path)) {
+    const previous = context.basePaths.get(path);
+
+    if (previous === undefined) {
       continue;
     }
 
-    const baseline = baselineReport?.files[path]?.mutants ?? [];
+    const baseline = baselineReport?.files[previous]?.mutants ?? [];
     const result = filterFileMutants(path, file.mutants, baseline, context);
 
     files[path] = { ...file, mutants: result.mutants };

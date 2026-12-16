@@ -145,6 +145,7 @@ describe('affectedProductionFiles', () => {
     const existing = new Set(['src/math.ts', 'src/deep.ts', 'src/fromBase.ts']);
 
     const affected = affectedProductionFiles({
+      changedPaths: known,
       changedTests: ['tests/math.test.ts'],
       readFileVersions: (path) => files[path] ?? [],
       knownFiles: known,
@@ -174,6 +175,7 @@ describe('affectedProductionFiles', () => {
     ]);
 
     const affected = affectedProductionFiles({
+      changedPaths: known,
       changedTests: ['src/math/math.test.ts', 'src/scope/mutationScopeExtra.test.ts'],
       readFileVersions: (path) => files[path] ?? [],
       knownFiles: known,
@@ -199,6 +201,7 @@ describe('affectedProductionFiles', () => {
     const existing = new Set(['src/math/math.ts', 'src/other/other.ts']);
 
     const affected = affectedProductionFiles({
+      changedPaths: known,
       changedTests: ['src/checks/math.test.ts', 'src/math/math.test.ts'],
       readFileVersions: (path) => files[path] ?? [],
       knownFiles: known,
@@ -222,6 +225,7 @@ describe('affectedProductionFiles', () => {
     const existing = new Set(['src/kept.ts']);
 
     const affected = affectedProductionFiles({
+      changedPaths: known,
       changedTests: ['src/a.test.ts'],
       readFileVersions: (path) => files[path] ?? [],
       knownFiles: known,
@@ -231,5 +235,80 @@ describe('affectedProductionFiles', () => {
     });
 
     expect(affected).toEqual(['src/kept.ts']);
+  });
+});
+
+const fromTest = (files: Record<string, string>, test: string) => {
+  const production = Object.keys(files).filter(isProduction);
+
+  return affectedProductionFiles({
+    changedPaths: new Set([test]),
+    changedTests: [test],
+    readFileVersions: (path) => [files[path] ?? ''],
+    knownFiles: new Set(Object.keys(files)),
+    existingProductionFiles: new Set(production),
+    isProduction,
+    sameFolderTests: false,
+  });
+};
+
+describe('additional module entry points', () => {
+  it('follows re-exports through a production index and TypeScript import assignments', () => {
+    expect(
+      fromTest(
+        {
+          'tests/value.test.cts': "import math = require('../src/index.cjs');",
+          'src/index.cts': "export * from './math';",
+          'src/math.ts': 'export const value = 2;',
+        },
+        'tests/value.test.cts',
+      ),
+    ).toEqual(['src/index.cts', 'src/math.ts']);
+  });
+
+  it('recognizes Bun tests and files inside __tests__', () => {
+    expect(
+      changedTestFiles(['lib/add_test.ts', 'lib/__tests__/add.ts'], isProduction, isIgnored),
+    ).toEqual(['lib/__tests__/add.ts', 'lib/add_test.ts']);
+  });
+
+  it('resolves directory imports to the index in the target directory', () => {
+    const known = new Set(['index.ts', 'src/index.ts', 'src/lib/index.ts']);
+
+    const paths = ['.', './', '..', '../', '../..'].map((specifier) =>
+      resolveRelativeSpecifier('src/lib/a.test.ts', specifier, known),
+    );
+
+    expect(paths).toEqual([
+      'src/lib/index.ts',
+      'src/lib/index.ts',
+      'src/index.ts',
+      'src/index.ts',
+      'index.ts',
+    ]);
+  });
+
+  it('selects siblings for a computed import without other imports', () => {
+    expect(
+      fromTest(
+        {
+          'src/math.test.ts': 'test("adds", async () => await import(name))',
+          'src/math.ts': 'export const value = 2;',
+        },
+        'src/math.test.ts',
+      ),
+    ).toEqual(['src/math.ts']);
+  });
+
+  it('falls back on unsupported syntax without losing production coverage', () => {
+    expect(
+      fromTest(
+        {
+          'tests/math.test.ts': "import {value} from '../src/math'; value |> check;",
+          'src/math.ts': 'export const value = 2;',
+        },
+        'tests/math.test.ts',
+      ),
+    ).toEqual(['src/math.ts']);
   });
 });

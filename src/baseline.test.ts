@@ -98,7 +98,7 @@ describe('mapUnchangedSpanToBase', () => {
 const emptyContext = (
   overrides: Partial<BaselineComparisonContext> = {},
 ): BaselineComparisonContext => ({
-  testAffectedPaths: new Set(['src/math.ts']),
+  basePaths: new Map([['src/math.ts', 'src/math.ts']]),
   hunksByFile: new Map(),
   productionRangesByFile: new Map(),
   ...overrides,

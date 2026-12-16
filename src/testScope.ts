@@ -7,6 +7,7 @@ import type { Node } from '@babel/types';
 
 export interface AffectedProductionOptions {
   changedTests: readonly string[];
+  changedPaths: ReadonlySet<string>;
   readFileVersions: (path: string) => readonly string[];
   knownFiles: ReadonlySet<string>;
   existingProductionFiles: ReadonlySet<string>;
@@ -14,7 +15,7 @@ export interface AffectedProductionOptions {
   sameFolderTests: boolean;
 }
 
-const testFilePattern = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+const testFilePattern = /[._](?:test|spec)\.[cm]?[jt]sx?$/i;
 
 const sourceExtensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'] as const;
 
@@ -25,7 +26,14 @@ const jsExtensionToTs: Record<string, readonly string[]> = {
   '.cjs': ['.cts'],
 };
 
-export const isTestFile = (path: string): boolean => testFilePattern.test(path);
+export const isSourceFile = (path: string): boolean =>
+  sourceExtensions.some((suffix) => path.endsWith(suffix));
+
+export const isTestFile = (path: string): boolean => {
+  const inTestDirectory = path.split('/').includes('__tests__') && isSourceFile(path);
+
+  return testFilePattern.test(path) || inTestDirectory;
+};
 
 export const changedTestFiles = (
   changedPaths: readonly string[],
@@ -65,6 +73,14 @@ const staticImport = (node: Node) => {
 };
 
 const runtimeImport = (node: Node) => {
+  if (
+    node.type === 'TSImportEqualsDeclaration' &&
+    node.importKind !== 'type' &&
+    node.moduleReference.type === 'TSExternalModuleReference'
+  ) {
+    return node.moduleReference.expression;
+  }
+
   if (node.type === 'ImportExpression') {
     return node.source;
   }
@@ -80,26 +96,50 @@ const runtimeImport = (node: Node) => {
   return staticImport(node);
 };
 
-export const extractImportSpecifiers = (source: string, path = 'test.ts'): string[] => {
+const moduleReferences = (source: string, path: string, exportsOnly: boolean) => {
   const plugins: ParserPlugin[] = ['typescript', 'decorators-legacy'];
 
   if (!path.endsWith('.ts') && !path.endsWith('.mts') && !path.endsWith('.cts')) {
     plugins.push('jsx');
   }
 
-  const tree = parse(source, { sourceType: 'unambiguous', sourceFilename: path, plugins });
   const specifiers: string[] = [];
+  let hasImports = false;
 
-  traverseFast(tree, (node) => {
-    const target = runtimeImport(node);
+  try {
+    const tree = parse(source, { sourceType: 'unambiguous', sourceFilename: path, plugins });
 
-    if (target?.type === 'StringLiteral') {
-      specifiers.push(target.value);
+    traverseFast(tree, (node) => {
+      const reExport =
+        node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration';
+
+      if (exportsOnly && !reExport) {
+        return;
+      }
+
+      const target = runtimeImport(node);
+
+      if (target != null) {
+        hasImports = true;
+      }
+
+      if (target?.type === 'StringLiteral') {
+        specifiers.push(target.value);
+      }
+    });
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) {
+      throw error;
     }
-  });
 
-  return specifiers;
+    return undefined;
+  }
+
+  return { specifiers, hasImports };
 };
+
+export const extractImportSpecifiers = (source: string): string[] =>
+  moduleReferences(source, 'test.ts', false)?.specifiers ?? [];
 
 const candidatePathsFor = (resolved: string): string[] => {
   const candidates = [resolved];
@@ -119,7 +159,7 @@ const candidatePathsFor = (resolved: string): string[] => {
   }
 
   for (const suffix of sourceExtensions) {
-    candidates.push(`${resolved}/index${suffix}`);
+    candidates.push(posix.join(resolved, `index${suffix}`));
   }
 
   return candidates;
@@ -130,13 +170,13 @@ export const resolveRelativeSpecifier = (
   specifier: string,
   knownFiles: ReadonlySet<string>,
 ): string | undefined => {
-  if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
+  if (!/^\.{1,2}(?:\/|$)/.test(specifier)) {
     return undefined;
   }
 
   const cleaned = specifier.split(/[?#]/)[0] ?? '';
   const folder = posix.dirname(fromFile);
-  const resolved = posix.join(folder, cleaned);
+  const resolved = posix.join(folder, cleaned).replace(/\/$/, '');
 
   if (resolved === '..' || resolved.startsWith('../')) {
     return undefined;
@@ -182,37 +222,53 @@ const colocatedMatches = (
   return sameFolder.filter((file) => isBehaviorSuffix(testStem, fileStemOf(file)));
 };
 
+const collectTargets = (
+  specifiers: string[],
+  current: string,
+  options: AffectedProductionOptions,
+  { pending, found }: { pending: Set<string>; found: Set<string> },
+) => {
+  for (const specifier of specifiers) {
+    const target = resolveRelativeSpecifier(current, specifier, options.knownFiles);
+
+    if (target === undefined) {
+      continue;
+    }
+
+    if (isSourceFile(target)) {
+      pending.add(target);
+    }
+
+    if (options.isProduction(target)) {
+      found.add(target);
+    }
+  }
+};
+
 const productionImportsOf = (testFile: string, options: AffectedProductionOptions) => {
   const pending = new Set([testFile]);
   const found = new Set<string>();
   let hasImports = false;
 
   for (const current of pending) {
-    const specifiers = options
+    const exportsOnly = options.isProduction(current);
+
+    const references = options
       .readFileVersions(current)
-      .flatMap((source) => extractImportSpecifiers(source, current));
+      .map((source) => moduleReferences(source, current, exportsOnly));
 
-    for (const specifier of specifiers) {
-      hasImports = true;
-      const target = resolveRelativeSpecifier(current, specifier, options.knownFiles);
-
-      if (target === undefined) {
-        continue;
+    for (const reference of references) {
+      if (reference === undefined) {
+        return { found: new Set(options.existingProductionFiles), pending, hasImports: true };
       }
 
-      if (options.isProduction(target)) {
-        found.add(target);
+      hasImports ||= reference.hasImports;
 
-        continue;
-      }
-
-      if (sourceExtensions.some((suffix) => target.endsWith(suffix))) {
-        pending.add(target);
-      }
+      collectTargets(reference.specifiers, current, options, { pending, found });
     }
   }
 
-  return { found, hasImports };
+  return { found, pending, hasImports };
 };
 
 export const affectedProductionFiles = (options: AffectedProductionOptions): string[] => {
@@ -220,9 +276,9 @@ export const affectedProductionFiles = (options: AffectedProductionOptions): str
   const affected = new Set<string>();
 
   for (const testFile of options.changedTests) {
-    const { found, hasImports } = productionImportsOf(testFile, options);
+    const { found, pending, hasImports } = productionImportsOf(testFile, options);
 
-    if (!hasImports) {
+    if (!hasImports || ![...pending].some((path) => options.changedPaths.has(path))) {
       continue;
     }
 
