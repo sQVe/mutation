@@ -6,7 +6,7 @@ export type GlobMatcher = (path: string, glob: string) => boolean;
 
 type PathFunctions = Pick<typeof posix, 'relative' | 'resolve' | 'sep'>;
 
-interface LineRange {
+export interface LineRange {
   start: number;
   end: number;
 }
