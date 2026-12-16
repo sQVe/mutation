@@ -20,7 +20,7 @@ import {
 
 export interface Selection {
   scopes: FileScope[];
-  comparison?: { root: string; context: BaselineComparisonContext };
+  comparison?: { root: string; context: BaselineComparisonContext; production: FileScope[] };
 }
 
 interface Options {
@@ -236,7 +236,7 @@ export const withChangedFiles = async <Result>(
 
     return run({
       scopes: [...combined.values()].toSorted((left, right) => (left.path < right.path ? -1 : 1)),
-      comparison: { root: baseline, context },
+      comparison: { root: baseline, context, production: scopes },
     });
   });
 };

@@ -226,3 +226,67 @@ describe('baselineScopesForSurvivors and filterReportWithBaseline', () => {
     expect(filtered.report.files['src/math.ts']?.mutants).toEqual([]);
   });
 });
+
+describe('test comparison across source edits', () => {
+  it('compares mutants spanning a changed line including their first line', () => {
+    const current = reportOf({ 'src/math.ts': [mutantSpan(1, 4), mutantSpan(2, 4)] });
+    const base = reportOf({ 'src/math.ts': [mutantSpan(1, 3, 'Killed'), mutantSpan(2, 3)] });
+
+    const context = emptyContext({
+      hunksByFile: new Map([
+        ['src/math.ts', [{ oldStart: 2, oldCount: 1, newStart: 2, newCount: 2 }]],
+      ]),
+      productionRangesByFile: new Map([['src/math.ts', [{ start: 2, end: 3 }]]]),
+    });
+
+    expect(baselineScopesForSurvivors(current, context)).toEqual([
+      { path: 'src/math.ts', ranges: [{ start: 1, end: 3 }] },
+    ]);
+
+    const result = filterReportWithBaseline(current, base, context);
+
+    expect(result.report.files['src/math.ts']?.mutants).toEqual([mutantSpan(1, 4)]);
+  });
+
+  it('keeps a new replacement created by a surrounding production edit', () => {
+    const current = reportOf({ 'src/math.ts': [mutantAt(2)] });
+    const base = reportOf({ 'src/math.ts': [{ ...mutantAt(2), replacement: '+' }] });
+
+    const context = emptyContext({
+      hunksByFile: new Map([
+        ['src/math.ts', [{ oldStart: 1, oldCount: 1, newStart: 1, newCount: 1 }]],
+      ]),
+    });
+
+    expect(filterReportWithBaseline(current, base, context).report).toEqual(current);
+  });
+
+  it('excludes previously unscored mutants when adding coverage', () => {
+    const current = reportOf({ 'src/math.ts': [mutantAt(1), mutantAt(2), mutantAt(3)] });
+
+    const base = reportOf({
+      'src/math.ts': [
+        mutantAt(1, 'Ignored'),
+        mutantAt(2, 'CompileError'),
+        mutantAt(3, 'RuntimeError'),
+      ],
+    });
+
+    const result = filterReportWithBaseline(current, base, emptyContext());
+
+    expect(result.report.files['src/math.ts']?.mutants).toEqual([]);
+    expect(result.preExisting).toEqual([]);
+  });
+
+  it('handles invalid leftovers across files the same way as in one file', () => {
+    const current = reportOf({
+      'src/math.ts': [mutantAt(1)],
+      'src/other.ts': [mutantAt(1, 'CompileError')],
+    });
+
+    const base = reportOf({ 'src/math.ts': [mutantAt(1)] });
+    const result = filterReportWithBaseline(current, base, emptyContext());
+
+    expect(result.report.files['src/other.ts']?.mutants).toEqual([]);
+  });
+});

@@ -65,22 +65,28 @@ folder on stderr and still writes the report.
 ## Changes to tests
 
 When a test changes, `changed` looks for production files in both versions of the test. It checks
-JavaScript and TypeScript files named `*.test.*` or `*.spec.*` outside the production globs and
-honors `ignorePatterns`. It follows relative imports through test helpers up to the first production
-file. This includes re-exports, `require` and dynamic imports with string literals. It also checks a
-sibling with the same name, such as `math.ts` for `math.test.ts`. If imports resolve no production
-file, it tries sibling names with a behavior suffix, such as `mathLimits.test.ts` for `math.ts`.
-Computed imports and aliases without a matching sibling can leave files out of scope.
+JavaScript and TypeScript tests outside the production globs and honors `ignorePatterns`. It
+recognizes `.test`, `.spec`, `_test`, `_spec` and files in `__tests__`. Edits to imported helpers
+and matching files in `__snapshots__` also select tests.
 
-The command mutates each selected production file in the working tree. For survivors on unchanged
-lines, it reruns the corresponding ranges in a temporary copy of `<base>`. Both runs use the current
-Stryker settings and installed dependencies with incremental results off. The base must run with
-those dependencies. The command removes the copy when it finishes.
+The command follows relative imports through test helpers and production re-exports. It recognizes
+string literals in imports, `require` and dynamic imports. It also checks a sibling with the same
+name, such as `math.ts` for `math.test.ts`. If imports resolve no production file, it tries sibling
+names with a behavior suffix, such as `mathLimits.test.ts` for `math.ts`. Computed imports and
+aliases without a matching sibling can leave files out of scope. An unsupported syntax in a changed
+test can widen the comparison to all production files.
 
-If an assertion stops killing a mutant, the JSON report lists the survivor even when no production
+The command mutates each selected production file in the working tree. For survivors outside the
+changed production ranges, it reruns the corresponding ranges in a temporary copy of `<base>`. Both
+runs use the current Stryker settings and installed dependencies with incremental results off. The
+command removes the copy when it finishes. If the base run fails, the command exits 1 and keeps the
+results for changed production lines.
+
+When an assertion stops killing a mutant, the JSON report lists the survivor even when no production
 line changed. Mutants that already survived or had no coverage at the base appear on stderr as
-`Pre-existing survivor`. They do not count toward the JSON totals or status. Survivors on added
-production lines stay in the report.
+`Pre-existing survivor`. They do not count toward the JSON totals or status. A previously ignored or
+invalid mutant gives no prior evidence of a kill and stays out of the comparison. Survivors inside
+changed production ranges stay in the report.
 
 ## Defaults
 
@@ -165,9 +171,11 @@ A minimal config for Vitest:
 
 Without `--max-mutants`, every file in scope runs. With it, the command counts the mutants of each
 file with the Stryker instrumenter before the run. Ignored mutants do not count. Files get their
-budget in path order. A file that does not fit is not mutated and is listed in `unmutated`. Later
-files that fit still run. After the run, a file that had mutants in the count but none in Stryker's
-report is also listed in `unmutated`. The exit code is 1 in both modes when any file is unmutated.
+budget in path order. In mixed diffs the command reserves the budget for changed production lines
+first. A file can appear in both the results and `unmutated` if only its changed lines fit. A file
+that does not fit is not mutated and is listed in `unmutated`. Later files that fit still run. After
+the run, a file that had mutants in the count but none in Stryker's report is also listed in
+`unmutated`. The exit code is 1 in both modes when any file is unmutated.
 
 The count includes static mutants, because Stryker finds them only after its first test run. With
 `ignoreStatic` they count against the cap although Stryker ignores them.
@@ -263,7 +271,7 @@ and set `noCoverage` and `falseSurvived` to `0`.
   report with `mode` `null` have no such field.
 - `mode` is `null` when the command line named none.
 - `status` is `pass`, `survivors`, `nothing`, or `error`. `nothing` means no production line or no
-  mutant was in scope.
+  mutant remains in scope after excluding pre-existing or previously unscored survivors.
 - Survivors are `Survived` and `NoCoverage` mutants. `covered` is false for `NoCoverage`. Lines and
   columns count from 1, and the end column is exclusive.
 - `totals.invalid` counts `CompileError` and `RuntimeError` mutants. When every mutant is invalid,

@@ -47,8 +47,43 @@ export const mapUnchangedSpanToBase = (
 const isInvalidStatus = ({ status }: Mutant): boolean =>
   status === 'CompileError' || status === 'RuntimeError';
 
-const isInRanges = (line: number, ranges: readonly LineRange[]): boolean =>
-  ranges.some(({ start, end }) => line >= start && line <= end);
+const boundaryInBase = (line: number, hunks: readonly DiffHunk[]) => {
+  const unchanged = mapUnchangedSpanToBase(line, line, hunks);
+
+  if (unchanged !== undefined) {
+    return unchanged.startLine;
+  }
+
+  const replacement = hunks.find(
+    ({ newStart, newCount }) => line >= newStart && line < newStart + newCount,
+  );
+
+  if (replacement === undefined || replacement.oldCount === 0) {
+    return undefined;
+  }
+
+  return replacement.oldStart + Math.min(line - replacement.newStart, replacement.oldCount - 1);
+};
+
+const spanInBase = (mutant: Mutant, path: string, context: BaselineComparisonContext) => {
+  const { start, end } = mutant.location;
+  const ranges = context.productionRangesByFile.get(path) ?? [];
+  const changed = ranges.some((range) => range.start <= start.line && end.line <= range.end);
+
+  if (changed) {
+    return undefined;
+  }
+
+  const hunks = context.hunksByFile.get(path) ?? [];
+  const startLine = boundaryInBase(start.line, hunks);
+  const endLine = boundaryInBase(end.line, hunks);
+
+  if (startLine === undefined || endLine === undefined) {
+    return undefined;
+  }
+
+  return { startLine, endLine };
+};
 
 const mergeRanges = (ranges: readonly LineRange[]): LineRange[] => {
   const sorted = ranges.toSorted((left, right) => left.start - right.start || left.end - right.end);
@@ -85,24 +120,10 @@ export const baselineScopesForSurvivors = (
       continue;
     }
 
-    const hunks = context.hunksByFile.get(path) ?? [];
-    const changedRanges = context.productionRangesByFile.get(path) ?? [];
     const ranges: LineRange[] = [];
 
-    for (const mutant of file.mutants) {
-      if (!isSurvivor(mutant)) {
-        continue;
-      }
-
-      if (isInRanges(mutant.location.start.line, changedRanges)) {
-        continue;
-      }
-
-      const mapped = mapUnchangedSpanToBase(
-        mutant.location.start.line,
-        mutant.location.end.line,
-        hunks,
-      );
+    for (const mutant of file.mutants.filter(isSurvivor)) {
+      const mapped = spanInBase(mutant, path, context);
 
       if (mapped !== undefined) {
         ranges.push({ start: mapped.startLine, end: mapped.endLine });
@@ -132,55 +153,51 @@ const filterFileMutants = (
   baseline: readonly Mutant[],
   context: BaselineComparisonContext,
 ) => {
-  const hunks = context.hunksByFile.get(path) ?? [];
-  const changedRanges = context.productionRangesByFile.get(path) ?? [];
   const results = baselineResults(baseline);
   const kept: Mutant[] = [];
   const preExisting: string[] = [];
 
   for (const mutant of mutants) {
-    const { start, end } = mutant.location;
+    const mapped = spanInBase(mutant, path, context);
 
-    if (isInRanges(start.line, changedRanges)) {
+    if (mapped === undefined || !isSurvivor(mutant)) {
       kept.push(mutant);
 
       continue;
     }
 
-    const mapped = mapUnchangedSpanToBase(start.line, end.line, hunks);
+    const key = mutantKey(mutant, mapped.startLine, mapped.endLine);
+    const previous = results.get(key);
+    const { start } = mutant.location;
+    const position = `${path}:${start.line}:${start.column}`;
 
-    if (mapped === undefined) {
-      continue;
-    }
-
-    if (isSurvivor(mutant)) {
-      const key = mutantKey(mutant, mapped.startLine, mapped.endLine);
-      const previous = results.get(key);
-      const position = `${path}:${start.line}:${start.column}`;
-
-      if (previous === undefined) {
+    if (previous === undefined) {
+      // An edit to the surrounding expression can change the replacements Stryker generates.
+      if (!context.hunksByFile.has(path)) {
         throw new Error(`Missing base result for ${position}`);
       }
 
-      if (isSurvivor(previous)) {
-        preExisting.push(`${position} ${mutant.mutatorName} ${JSON.stringify(mutant.replacement)}`);
-
-        continue;
-      }
+      kept.push(mutant);
+    } else if (isSurvivor(previous)) {
+      preExisting.push(`${position} ${mutant.mutatorName} ${JSON.stringify(mutant.replacement)}`);
+    } else if (previous.status === 'Killed' || previous.status === 'Timeout') {
+      kept.push(mutant);
     }
-
-    kept.push(mutant);
-  }
-
-  const remainingValid = kept.some(
-    (mutant) => mutant.status !== 'Ignored' && !isInvalidStatus(mutant),
-  );
-
-  if (preExisting.length > 0 && !remainingValid) {
-    return { mutants: kept.filter((mutant) => !isInvalidStatus(mutant)), preExisting };
   }
 
   return { mutants: kept, preExisting };
+};
+
+const removeInvalidRemainder = (files: StrykerReport['files']) => {
+  const remainingValid = Object.values(files).some(({ mutants }) =>
+    mutants.some((mutant) => mutant.status !== 'Ignored' && !isInvalidStatus(mutant)),
+  );
+
+  if (!remainingValid) {
+    for (const [path, file] of Object.entries(files)) {
+      files[path] = { ...file, mutants: file.mutants.filter((mutant) => !isInvalidStatus(mutant)) };
+    }
+  }
 };
 
 export const filterReportWithBaseline = (
@@ -190,6 +207,8 @@ export const filterReportWithBaseline = (
 ): { report: StrykerReport; preExisting: string[] } => {
   const files = { ...currentReport.files };
   const preExisting: string[] = [];
+
+  let excluded = false;
 
   for (const [path, file] of Object.entries(currentReport.files)) {
     const previous = context.basePaths.get(path);
@@ -201,8 +220,13 @@ export const filterReportWithBaseline = (
     const baseline = baselineReport?.files[previous]?.mutants ?? [];
     const result = filterFileMutants(path, file.mutants, baseline, context);
 
+    excluded ||= result.mutants.length < file.mutants.length;
     files[path] = { ...file, mutants: result.mutants };
     preExisting.push(...result.preExisting);
+  }
+
+  if (excluded) {
+    removeInvalidRemainder(files);
   }
 
   return { report: { ...currentReport, files }, preExisting };

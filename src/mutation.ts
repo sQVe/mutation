@@ -9,6 +9,7 @@ import { baselineScopesForSurvivors, filterReportWithBaseline } from './baseline
 import { git, withChangedFiles } from './changedFiles.ts';
 import type { Selection } from './changedFiles.ts';
 import type { Command } from './commandParser.ts';
+import { errorMessageOf } from './errorMessage.ts';
 import { configSchema, withSharedDefaults } from './mutationConfig.ts';
 import type { StrykerConfig } from './mutationConfig.ts';
 import { enabledIgnorers, unsupportedIgnorerError } from './mutationIgnorePolicy.ts';
@@ -196,45 +197,103 @@ const runScopesFor = async (
   return { stryker, unmutated: [...unmutated, ...unreported].toSorted() };
 };
 
-const runSelection = async (
-  root: string,
-  config: StrykerConfig,
-  command: Command,
-  { scopes, comparison }: Selection,
+const prioritizeProduction = async (
+  selection: Selection,
+  cap: number | undefined,
+  count: (scope: FileScope) => Promise<number>,
 ) => {
-  const settings = comparison === undefined ? config : { ...config, incremental: false };
-  const current = await runScopesFor(root, settings, command, scopes);
-  let stryker = current.stryker;
+  const { scopes, comparison } = selection;
 
-  if (comparison !== undefined && stryker !== undefined) {
-    const baselineScopes = baselineScopesForSurvivors(stryker, comparison.context);
-    const baseline = await runScopesFor(comparison.root, settings, command, baselineScopes);
+  if (cap === undefined || comparison === undefined || comparison.production.length === 0) {
+    return { scopes, skipped: [] };
+  }
+
+  const selected = new Map<string, FileScope>();
+  const costs = new Map<string, number>();
+  let remaining = cap;
+
+  const costOf = async (scope: FileScope) => ({ scope, cost: await count(scope) });
+  const production = await Promise.all(comparison.production.map(costOf));
+  const expanded = await Promise.all(scopes.map(costOf));
+
+  for (const { scope, cost } of production) {
+    if (cost <= remaining) {
+      selected.set(scope.path, scope);
+      costs.set(scope.path, cost);
+      remaining -= cost;
+    }
+  }
+
+  const skipped: string[] = [];
+
+  for (const { scope, cost } of expanded) {
+    const extra = cost - (costs.get(scope.path) ?? 0);
+
+    if (extra <= remaining) {
+      selected.set(scope.path, scope);
+      remaining -= extra;
+    } else {
+      skipped.push(scope.path);
+    }
+  }
+
+  return { scopes: scopes.flatMap(({ path }) => selected.get(path) ?? []), skipped };
+};
+
+const compareWithBase = async (
+  current: StrykerReport,
+  comparison: NonNullable<Selection['comparison']>,
+  command: Command,
+  settings: StrykerConfig,
+) => {
+  try {
+    const scopes = baselineScopesForSurvivors(current, comparison.context);
+    const baseline = await runScopesFor(comparison.root, settings, command, scopes);
 
     if (baseline.unmutated.length > 0) {
       throw new Error(`Could not compare base mutants in ${baseline.unmutated.join(', ')}`);
     }
 
-    const comparisonResult = filterReportWithBaseline(
-      stryker,
-      baseline.stryker,
-      comparison.context,
-    );
+    const result = filterReportWithBaseline(current, baseline.stryker, comparison.context);
 
-    for (const survivor of comparisonResult.preExisting) {
+    for (const survivor of result.preExisting) {
       process.stderr.write(`Pre-existing survivor: ${survivor}\n`);
     }
 
-    stryker = comparisonResult.report;
+    return { stryker: result.report };
+  } catch (error) {
+    const stryker = withScopeMutants(current, comparison.production);
+
+    return { stryker, error: `Base comparison failed: ${errorMessageOf(error)}` };
   }
+};
 
-  const sources = stryker === undefined ? {} : readSources(root, stryker);
+const runSelection = async (
+  root: string,
+  config: StrykerConfig,
+  command: Command,
+  selection: Selection,
+) => {
+  const { comparison } = selection;
+  const settings = comparison === undefined ? config : { ...config, incremental: false };
 
-  return buildMutationReport({
-    mode: command.mode,
-    ...(stryker === undefined ? {} : { stryker }),
-    sources,
-    unmutated: current.unmutated,
+  const budget = await prioritizeProduction(selection, command.maxMutants, async (scope) => {
+    const mutants = await instrumentScope(root, scope, settings);
+
+    return countedMutants(mutants);
   });
+
+  const current = await runScopesFor(root, settings, command, budget.scopes);
+
+  const result =
+    comparison !== undefined && current.stryker !== undefined
+      ? await compareWithBase(current.stryker, comparison, command, settings)
+      : { stryker: current.stryker };
+
+  const sources = result.stryker === undefined ? {} : readSources(root, result.stryker);
+  const unmutated = [...new Set([...current.unmutated, ...budget.skipped])].toSorted();
+
+  return buildMutationReport({ mode: command.mode, ...result, sources, unmutated });
 };
 
 export const mutate = async (

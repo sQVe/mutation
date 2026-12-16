@@ -227,6 +227,37 @@ const trackedProject = (name: string, testSource = importingTest(name), extraCon
 
 describe('mutation changed on a test-only diff', () => {
   it(
+    `compares Bun same-folder tests after a production rename. ${stryker}`,
+    async () => {
+      const repository = await createProject(
+        { ...baseConfig, ...runnerConfig.bun },
+        { 'src/math.ts': sources, 'src/math.test.ts': sameFolderTest('bun') },
+      );
+
+      commitAll(repository);
+      git(repository, 'mv', 'src/math.ts', 'src/renamed.ts');
+
+      const weaker = sameFolderTest('bun')
+        .replace('./math.ts', './renamed.ts')
+        .replace('toBe(-2)', 'toBeNumber()');
+
+      await writeFile(join(repository, 'src/math.test.ts'), weaker);
+
+      const { report, status, stderr } = runCommand(repository, [
+        '--same-folder-tests',
+        'changed',
+        'HEAD',
+      ]);
+
+      expect(report.error).toBeUndefined();
+      expect(status).toBe(0);
+      expect(survivorLines(report)).toEqual(['src/renamed.ts:3 UnaryOperator true']);
+      expect(stderr).toContain('Pre-existing survivor: src/renamed.ts:1:53 ArithmeticOperator');
+    },
+    strykerTimeout,
+  );
+
+  it(
     `reports only the new survivor after weakening an assertion. ${stryker}`,
     async () => {
       const repository = await trackedProject('math.ts');
@@ -275,6 +306,29 @@ describe('mutation changed on a test-only diff', () => {
 });
 
 describe('mutation changed on one tracked file', () => {
+  it(
+    `reports the base failure and keeps the production survivor. ${stryker}`,
+    async () => {
+      const invalid = importingTest('math.ts').replace('toBe(-2)', 'toBe(0)');
+      const corrected = importingTest('math.ts').replace('toBe(-2)', 'toBeTypeOf("number")');
+      const repository = await trackedProject('math.ts', invalid);
+
+      commitAll(repository);
+
+      await writeFiles(repository, {
+        'src/math.ts': sources.replace('left + right', 'right + left'),
+        'src/math.test.ts': corrected,
+      });
+
+      const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+      expect(status).toBe(1);
+      expect(report.error).toContain('Base comparison failed');
+      expect(survivorLines(report)).toEqual(['src/math.ts:1 ArithmeticOperator true']);
+    },
+    strykerTimeout,
+  );
+
   it(
     `keeps changed production lines and compares shifted survivors after a test edit. ${stryker}`,
     async () => {

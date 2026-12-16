@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, onTestFinished } from 'vitest';
 
+import { runGit } from '../tests/gitRepository.ts';
 import { commitAll, createStrykerProject, mutantAt, reportOf } from '../tests/strykerProject.ts';
 import type { StrykerResponse } from '../tests/strykerProject.ts';
 import type { Command } from './commandParser.ts';
@@ -92,6 +93,29 @@ const editMath = (root: string) =>
   );
 
 describe('mutate in changed mode', () => {
+  it('reports an unmutated base without trusting stale incremental results', async () => {
+    const project = await strykerProjectWith(
+      {
+        'src/math.test.ts': "import './math.ts';",
+        '.stryker/incremental.json': '{}',
+      },
+      [{ report: reportOf({}) }],
+    );
+
+    await runGit(project.root, ['add', '-f', 'stryker-stub.json']);
+    await commitAll(project.root, 'base response');
+    await project.respondWith([{ report: reportOf({ 'src/math.ts': [mutantAt(1)] }) }]);
+    await project.write({ 'src/math.test.ts': "import './math.ts'; // edited" });
+
+    const { report, exitCode } = await mutate(changed(), project.root);
+    const calls = await project.calls();
+
+    expect(exitCode).toBe(1);
+    expect(report.error).toContain('Could not compare base mutants in src/math.ts');
+    expect(report.survivors).toEqual([]);
+    expect(calls.map(({ config }) => config['incremental'])).toEqual([false]);
+  });
+
   it('runs no Stryker and reports nothing when nothing changed', async () => {
     const project = await strykerProjectWith();
 
@@ -325,6 +349,24 @@ describe('mutate with a config', () => {
 });
 
 describe('mutate in changed mode with a mutant cap', () => {
+  it('keeps production lines within the cap when test scope would exceed it', async () => {
+    const project = await strykerProjectWith();
+
+    await project.write({
+      'src/math.ts': math.replace('-value', '0 - value'),
+      'src/math.test.ts': "import './math.ts';",
+    });
+
+    const { report, exitCode } = await mutate(changed({ maxMutants: 2 }), project.root);
+    const calls = await project.calls();
+
+    expect(calls.map(({ config }) => config.mutate)).toEqual([['src/math.ts:3-3']]);
+    expect(calls[0]?.config['incremental']).toBe(false);
+    expect(report.survivors.map(({ line }) => line)).toEqual([3]);
+    expect(report.unmutated).toEqual(['src/math.ts']);
+    expect(exitCode).toBe(1);
+  });
+
   it('counts only the mutants on the changed lines', async () => {
     const project = await strykerProjectWith({}, [
       { report: reportOf({ 'src/math.ts': [mutantAt(1)] }) },

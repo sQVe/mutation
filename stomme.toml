@@ -37,6 +37,7 @@ imports = [
   "baseline",
   "changedFiles",
   "commandParser",
+  "errorMessage",
   "mutationConfig",
   "mutationIgnorePolicy",
   "mutationIgnorer",
