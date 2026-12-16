@@ -6,7 +6,7 @@ export type GlobMatcher = (path: string, glob: string) => boolean;
 
 type PathFunctions = Pick<typeof posix, 'relative' | 'resolve' | 'sep'>;
 
-export interface LineRange {
+interface LineRange {
   start: number;
   end: number;
 }
@@ -253,7 +253,7 @@ export const rejectedAuditPaths = (
 
 // A path is a literal name, but Stryker reads each `mutate` entry as a glob. It turns a backslash
 // into a path separator, so each glob character goes in a bracket class instead.
-export const escapeGlob = (path: string): string => path.replaceAll(/[*?[{}()]/g, '[$&]');
+const escapeGlob = (path: string): string => path.replaceAll(/[*?[{}()]/g, '[$&]');
 
 export const mutatePatterns = ({ path, ranges }: FileScope): string[] => {
   const glob = escapeGlob(path);

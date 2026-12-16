@@ -5,7 +5,7 @@ import type { MutantGroup, SharedSurvivor, SharedSurvivorReport } from './surviv
 
 export type MutationMode = NonNullable<SharedSurvivorReport['mode']>;
 
-export interface MutantLocation {
+interface MutantLocation {
   start: { line: number; column: number };
   end: { line: number; column: number };
 }
@@ -33,7 +33,7 @@ export interface MutationFacts {
   error?: string;
 }
 
-export const mutantStatuses = [
+const mutantStatuses = [
   'Killed',
   'Survived',
   'NoCoverage',
@@ -50,7 +50,7 @@ const completedTestCount = z
   .int()
   .nonnegative({ error: 'testsCompleted must be a non-negative integer' });
 
-export const mutantSchema = z.looseObject({
+const mutantSchema = z.looseObject({
   mutatorName: z.string(),
   replacement: z.string(),
   status: z.enum(mutantStatuses, {

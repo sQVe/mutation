@@ -25,10 +25,12 @@ type SurvivorReportResult =
   | { kind: 'report'; report: SharedSurvivorReport }
   | SurvivorReportFailure;
 
-export const mutantGroups = ['controlFlow', 'value', 'literal'] as const;
+const mutantGroups = ['controlFlow', 'value', 'literal'] as const;
+
 export type MutantGroup = (typeof mutantGroups)[number];
 
-export const survivorRanks = ['High', 'Medium', 'Low'] as const;
+const survivorRanks = ['High', 'Medium', 'Low'] as const;
+
 export type SurvivorRank = (typeof survivorRanks)[number];
 
 const coordinate = z.number().int().min(1);
