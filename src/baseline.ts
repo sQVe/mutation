@@ -192,9 +192,11 @@ const filterFileMutants = (
     }
 
     const key = mutantKey(mutant, mapped.startLine, mapped.endLine);
+
     const previous =
       results.get(key) ??
       enclosingMatch(mutant, mapped, baseline, context.hunksByFile.get(path) ?? []);
+
     const { start } = mutant.location;
     const position = `${path}:${start.line}:${start.column}`;
 

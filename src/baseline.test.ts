@@ -295,6 +295,7 @@ describe('ambiguous mixed results', () => {
   it('preserves invalid production lines when removing old survivors', () => {
     const current = reportOf({ 'src/math.ts': [mutantAt(1), mutantAt(2, 'CompileError')] });
     const base = reportOf({ 'src/math.ts': [mutantAt(1)] });
+
     const context = emptyContext({
       productionRangesByFile: new Map([['src/math.ts', [{ start: 2, end: 2 }]]]),
     });
