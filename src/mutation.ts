@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, matchesGlob, relative, resolve } from 'node:path';
 
@@ -6,6 +5,9 @@ import { Instrumenter } from '@stryker-mutator/instrumenter';
 import { noopLogger } from '@stryker-mutator/util';
 import { z } from 'zod';
 
+import { baselineScopesForSurvivors, filterReportWithBaseline } from './baseline.ts';
+import { git, withChangedFiles } from './changedFiles.ts';
+import type { Selection } from './changedFiles.ts';
 import type { Command } from './commandParser.ts';
 import { configSchema, withSharedDefaults } from './mutationConfig.ts';
 import type { StrykerConfig } from './mutationConfig.ts';
@@ -17,8 +19,6 @@ import { runStrykerReport } from './mutationRun.ts';
 import type { InstrumentedMutants } from './mutationRun.ts';
 import {
   auditScope,
-  changedLinesDiffArguments,
-  changedScope,
   countedMutants,
   fitCap,
   isIgnoredByPatterns,
@@ -28,11 +28,6 @@ import {
   unreportedFiles,
 } from './mutationScope.ts';
 import type { FileScope } from './mutationScope.ts';
-
-const maxGitOutput = Number.POSITIVE_INFINITY;
-
-const git = (cwd: string, ...args: string[]) =>
-  execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: maxGitOutput });
 
 const readConfig = (path: string): StrykerConfig => {
   const parsed = configSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
@@ -48,14 +43,6 @@ const readConfig = (path: string): StrykerConfig => {
   }
 
   return parsed.data;
-};
-
-const changedFiles = (root: string, base: string, isProduction: (path: string) => boolean) => {
-  const diff = git(root, ...changedLinesDiffArguments(base));
-  const untrackedOutput = git(root, 'ls-files', '-z', '--others', '--exclude-standard');
-  const untracked = untrackedOutput.split('\0').filter((path) => path !== '');
-
-  return changedScope(diff, untracked, isProduction);
 };
 
 const auditFiles = (
@@ -159,27 +146,12 @@ const assertSupportedIgnorers = (command: Command, config: StrykerConfig) => {
   }
 };
 
-export const mutate = async (
+const runScopesFor = async (
+  root: string,
+  config: StrykerConfig,
   command: Command,
-  cwd: string,
-): Promise<{ report: MutationOutcome; exitCode: number }> => {
-  const root = git(cwd, 'rev-parse', '--show-toplevel').trim();
-
-  const config = withSharedDefaults(
-    readConfig(resolve(root, command.configPath ?? 'stryker.config.json')),
-  );
-
-  assertSupportedIgnorers(command, config);
-
-  const isProduction = (path: string) =>
-    isProductionFile(path, config.mutate, matchesGlob, root) &&
-    !isIgnoredByPatterns(path, config.ignorePatterns ?? []);
-
-  const scopes =
-    command.mode === 'changed'
-      ? changedFiles(root, command.base, isProduction)
-      : auditFiles(root, cwd, command.paths, isProduction);
-
+  scopes: FileScope[],
+) => {
   const mutantsOf = new Map<string, InstrumentedMutants>();
 
   const counts = await Promise.all(
@@ -212,8 +184,6 @@ export const mutate = async (
       ? undefined
       : withScopeMutants(withScopePaths(rawReport, runScopes), runScopes);
 
-  const sources = stryker === undefined ? {} : readSources(root, stryker);
-
   const reportedPaths = Object.entries(stryker?.files ?? {})
     .filter(([, { mutants }]) => mutants.length > 0)
     .map(([path]) => path);
@@ -223,10 +193,81 @@ export const mutate = async (
     reportedPaths,
   );
 
+  return { stryker, unmutated: [...unmutated, ...unreported].toSorted() };
+};
+
+const runSelection = async (
+  root: string,
+  config: StrykerConfig,
+  command: Command,
+  { scopes, comparison }: Selection,
+) => {
+  const settings = comparison === undefined ? config : { ...config, incremental: false };
+  const current = await runScopesFor(root, settings, command, scopes);
+  let stryker = current.stryker;
+
+  if (comparison !== undefined && stryker !== undefined) {
+    const baselineScopes = baselineScopesForSurvivors(stryker, comparison.context);
+    const baseline = await runScopesFor(comparison.root, settings, command, baselineScopes);
+
+    if (baseline.unmutated.length > 0) {
+      throw new Error(`Could not compare base mutants in ${baseline.unmutated.join(', ')}`);
+    }
+
+    const comparisonResult = filterReportWithBaseline(
+      stryker,
+      baseline.stryker,
+      comparison.context,
+    );
+
+    for (const survivor of comparisonResult.preExisting) {
+      process.stderr.write(`Pre-existing survivor: ${survivor}\n`);
+    }
+
+    stryker = comparisonResult.report;
+  }
+
+  const sources = stryker === undefined ? {} : readSources(root, stryker);
+
   return buildMutationReport({
     mode: command.mode,
     ...(stryker === undefined ? {} : { stryker }),
     sources,
-    unmutated: [...unmutated, ...unreported].toSorted(),
+    unmutated: current.unmutated,
   });
+};
+
+export const mutate = async (
+  command: Command,
+  cwd: string,
+): Promise<{ report: MutationOutcome; exitCode: number }> => {
+  const root = git(cwd, 'rev-parse', '--show-toplevel').trim();
+
+  const config = withSharedDefaults(
+    readConfig(resolve(root, command.configPath ?? 'stryker.config.json')),
+  );
+
+  assertSupportedIgnorers(command, config);
+
+  const isIgnored = (path: string) => isIgnoredByPatterns(path, config.ignorePatterns ?? []);
+
+  const isProduction = (path: string) =>
+    isProductionFile(path, config.mutate, matchesGlob, root) && !isIgnored(path);
+
+  const run = (selection: Selection) => runSelection(root, config, command, selection);
+
+  if (command.mode === 'changed') {
+    return withChangedFiles(
+      {
+        root,
+        base: command.base,
+        sameFolderTests: command.sameFolderTests,
+        isProduction,
+        isIgnored,
+      },
+      run,
+    );
+  }
+
+  return run({ scopes: auditFiles(root, cwd, command.paths, isProduction) });
 };

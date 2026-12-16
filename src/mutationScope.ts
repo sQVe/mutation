@@ -11,13 +11,20 @@ interface LineRange {
   end: number;
 }
 
+export interface DiffHunk {
+  oldStart: number;
+  oldCount: number;
+  newStart: number;
+  newCount: number;
+}
+
 // Undefined ranges mean every line of the file.
 export interface FileScope {
   path: string;
   ranges?: LineRange[];
 }
 
-const hunkPattern = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+const hunkPattern = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 // The platform's own functions resolve a drive-qualified root such as `C:/work/repo`. On POSIX a
 // backslash is a glob escape, so only Windows separators turn back into `/`.
@@ -142,23 +149,24 @@ const headerPath = (line: string) => {
   return line.startsWith('+++ b/') ? line.slice('+++ b/'.length).replace(/\t$/, '') : undefined;
 };
 
-const parseHunk = (line: string) => {
+const parseHunk = (line: string): DiffHunk | undefined => {
   const hunk = hunkPattern.exec(line);
 
   if (hunk === null) {
     return undefined;
   }
 
-  const removed = hunk[1] === undefined ? 1 : Number(hunk[1]);
-  const start = Number(hunk[2]);
-  const count = hunk[3] === undefined ? 1 : Number(hunk[3]);
+  const oldStart = Number(hunk[1]);
+  const oldCount = hunk[2] === undefined ? 1 : Number(hunk[2]);
+  const newStart = Number(hunk[3]);
+  const newCount = hunk[4] === undefined ? 1 : Number(hunk[4]);
 
-  return { removed, start, count };
+  return { oldStart, oldCount, newStart, newCount };
 };
 
-// Reads the added line ranges of a zero-context diff. A hunk that adds no lines gives no range.
-const addedRanges = (diff: string) => {
-  const ranges = new Map<string, LineRange[]>();
+// Reads the hunks of a zero-context diff, keyed by destination path.
+export const diffHunks = (diff: string): Map<string, DiffHunk[]> => {
+  const hunks = new Map<string, DiffHunk[]>();
   let path: string | undefined;
   let bodyLines = 0;
 
@@ -187,12 +195,24 @@ const addedRanges = (diff: string) => {
       continue;
     }
 
-    const { removed, start, count } = hunk;
+    bodyLines = hunk.oldCount + hunk.newCount;
+    hunks.set(path, [...(hunks.get(path) ?? []), hunk]);
+  }
 
-    bodyLines = removed + count;
+  return hunks;
+};
 
-    if (count > 0) {
-      ranges.set(path, [...(ranges.get(path) ?? []), { start, end: start + count - 1 }]);
+// Reads the added line ranges of a zero-context diff. A hunk that adds no lines gives no range.
+const addedRanges = (diff: string) => {
+  const ranges = new Map<string, LineRange[]>();
+
+  for (const [path, hunks] of diffHunks(diff)) {
+    const added = hunks
+      .filter(({ newCount }) => newCount > 0)
+      .map(({ newStart, newCount }) => ({ start: newStart, end: newStart + newCount - 1 }));
+
+    if (added.length > 0) {
+      ranges.set(path, added);
     }
   }
 
@@ -306,10 +326,13 @@ export const groupByFolder = (scopes: readonly FileScope[]): Map<string, FileSco
   return groups;
 };
 
+export const isUnitTestFile = (entry: string): boolean =>
+  entry.endsWith('.test.ts') || entry.endsWith('.test.tsx');
+
 // The unit tests of a folder are the test files directly in it, never those of another folder.
 export const unitTestFiles = (folder: string, entries: readonly string[]): string[] =>
   entries
-    .filter((entry) => entry.endsWith('.test.ts') || entry.endsWith('.test.tsx'))
+    .filter(isUnitTestFile)
     .toSorted()
     .map((entry) => posix.join(folder, entry));
 

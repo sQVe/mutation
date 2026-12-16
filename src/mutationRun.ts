@@ -148,6 +148,19 @@ const removeTemporaryFolder = (folder: string): void => {
 // Workers resolve a relative path from their own sandbox, so the folder path is absolute.
 const createTemporaryFolder = (prefix: string): string => mkdtempSync(resolve(tmpdir(), prefix));
 
+export const withTemporaryFolder = async <Result>(
+  prefix: string,
+  run: (directory: string) => Promise<Result>,
+): Promise<Result> => {
+  const directory = createTemporaryFolder(prefix);
+
+  try {
+    return await run(directory);
+  } finally {
+    removeTemporaryFolder(directory);
+  }
+};
+
 // When Stryker kills a test worker, the test's own cleanup does not run. The workers inherit this
 // temporary folder, and the run removes it afterwards. Node reads TMPDIR on POSIX and TEMP or TMP
 // on Windows.

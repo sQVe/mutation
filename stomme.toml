@@ -5,6 +5,16 @@ full_check = ["pnpm", "run", "check"]
 [roles]
 cli = "src"
 
+[modules.baseline]
+path = "src/baseline.ts"
+public = []
+imports = ["mutationReport", "mutationScope"]
+
+[modules.changedFiles]
+path = "src/changedFiles.ts"
+public = []
+imports = ["baseline", "mutationRun", "mutationScope", "testScope"]
+
 [modules.cli]
 path = "src/cli.ts"
 public = []
@@ -24,6 +34,8 @@ imports = []
 path = "src/mutation.ts"
 public = []
 imports = [
+  "baseline",
+  "changedFiles",
   "commandParser",
   "mutationConfig",
   "mutationIgnorePolicy",
@@ -82,3 +94,8 @@ imports = ["errorMessage"]
 path = "src/survivorReportOutput.ts"
 public = []
 imports = ["survivorReport"]
+
+[modules.testScope]
+path = "src/testScope.ts"
+public = []
+imports = []

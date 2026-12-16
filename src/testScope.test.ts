@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  affectedProductionFiles,
+  changedTestFiles,
+  extractImportSpecifiers,
+  isTestFile,
+  resolveRelativeSpecifier,
+} from './testScope.ts';
+
+describe('isTestFile', () => {
+  it.each([
+    { path: 'src/math.test.ts', expected: true },
+    { path: 'src/math.test.tsx', expected: true },
+    { path: 'src/math.spec.mts', expected: true },
+    { path: 'tests/math.spec.cts', expected: true },
+    { path: 'src/math.test.js', expected: true },
+    { path: 'src/math.spec.jsx', expected: true },
+    { path: 'src/math.test.mjs', expected: true },
+    { path: 'src/math.spec.cjs', expected: true },
+    { path: 'src/math.ts', expected: false },
+    { path: 'src/test.ts', expected: false },
+    { path: 'src/math.test.ts.bak', expected: false },
+    { path: 'tests/helper.ts', expected: false },
+  ])('gives $expected for $path', ({ path, expected }) => {
+    expect(isTestFile(path)).toBe(expected);
+  });
+});
+
+const isProduction = (path: string) =>
+  path.startsWith('src/') && !isTestFile(path) && !path.includes('/fixtures/');
+
+const isIgnored = (path: string) => path.startsWith('src/generated/');
+
+describe('changedTestFiles', () => {
+  it('keeps non-production, non-ignored test files sorted and deduplicated', () => {
+    const paths = [
+      'src/b.test.ts',
+      'src/a.ts',
+      'src/generated/c.test.ts',
+      'tests/a.spec.ts',
+      'src/b.test.ts',
+      'README.md',
+    ];
+
+    expect(changedTestFiles(paths, isProduction, isIgnored)).toEqual([
+      'src/b.test.ts',
+      'tests/a.spec.ts',
+    ]);
+  });
+});
+
+describe('extractImportSpecifiers', () => {
+  it('finds runtime imports after a regular expression containing a quote', () => {
+    expect(extractImportSpecifiers("const quote = /'/; require('./real');")).toEqual(['./real']);
+  });
+
+  it('extracts static, re-export, dynamic, and require specifiers while skipping type-only imports and comments', () => {
+    const source = `
+// import { skippedLine } from './commentedLine.ts';
+/* import { skippedBlock } from './commentedBlock.ts'; */
+import { add } from './math.ts';
+import defaultExport from '../lib/default.js';
+import * as utils from './utils';
+import './sideEffect.ts';
+import type { OnlyType } from './onlyType.ts';
+import type DefaultType from './defaultType.ts';
+import type * as NamespaceType from './namespaceType.ts';
+import { type InlineOnly, type Another } from './inlineOnly.ts';
+import { type MixedType, realValue } from './mixed.ts';
+import type from './namedType.ts';
+export { helper } from './reexport.ts';
+export * from './starReexport.ts';
+export type { ExportedType } from './exportedType.ts';
+const url = 'https://example.com/not-a-comment';
+const fake = "import { fake } from './fakeString.ts'";
+const template = \`import { nope } from './fakeTemplate.ts'\`;
+const dynamicMod = await import('./dynamic.ts');
+const commonJs = require('./commonjs.cjs');
+`;
+
+    expect(extractImportSpecifiers(source)).toEqual([
+      './math.ts',
+      '../lib/default.js',
+      './utils',
+      './sideEffect.ts',
+      './mixed.ts',
+      './namedType.ts',
+      './reexport.ts',
+      './starReexport.ts',
+      './dynamic.ts',
+      './commonjs.cjs',
+    ]);
+  });
+});
+
+describe('resolveRelativeSpecifier', () => {
+  const knownFiles = new Set([
+    'src/math.ts',
+    'src/view.tsx',
+    'src/esm.mts',
+    'src/cjs.cts',
+    'src/dir/index.ts',
+    'src/other/helper.ts',
+  ]);
+
+  it.each([
+    { from: 'src/math.test.ts', specifier: './math.ts', expected: 'src/math.ts' },
+    { from: 'src/math.test.ts', specifier: './math.js', expected: 'src/math.ts' },
+    { from: 'src/math.test.ts', specifier: './view.jsx', expected: 'src/view.tsx' },
+    { from: 'src/math.test.ts', specifier: './esm.mjs', expected: 'src/esm.mts' },
+    { from: 'src/math.test.ts', specifier: './cjs.cjs', expected: 'src/cjs.cts' },
+    { from: 'src/math.test.ts', specifier: './math', expected: 'src/math.ts' },
+    { from: 'src/math.test.ts', specifier: './dir', expected: 'src/dir/index.ts' },
+    { from: 'src/math.test.ts', specifier: './math.ts?raw', expected: 'src/math.ts' },
+    {
+      from: 'tests/math.test.ts',
+      specifier: '../src/other/helper',
+      expected: 'src/other/helper.ts',
+    },
+    { from: 'src/math.test.ts', specifier: 'vitest', expected: undefined },
+    { from: 'src/math.test.ts', specifier: '@math', expected: undefined },
+    { from: 'src/math.test.ts', specifier: '../../outside.ts', expected: undefined },
+    { from: 'src/math.test.ts', specifier: './missing.ts', expected: undefined },
+  ])('resolves $specifier from $from to $expected', ({ from, specifier, expected }) => {
+    expect(resolveRelativeSpecifier(from, specifier, knownFiles)).toBe(expected);
+  });
+});
+
+describe('affectedProductionFiles', () => {
+  it('maps direct, transitive-helper, and deleted-import production files without recursing through production code', () => {
+    const files: Record<string, string[]> = {
+      'tests/math.test.ts': [
+        "import { helper } from './helper.ts';\nimport { deleted } from '../src/fromBase.ts';",
+        "import { helper } from './helper.ts';",
+      ],
+      'tests/helper.ts': ["import { add } from '../src/math.ts';\nimport './cycle.ts';"],
+      'tests/cycle.ts': ["import './helper.ts';"],
+      'src/math.ts': ["import { deep } from './deep.ts';"],
+      'src/deep.ts': ['export const deep = 1;'],
+      'src/fromBase.ts': ['export const deleted = 1;'],
+    };
+
+    const known = new Set(Object.keys(files));
+    const existing = new Set(['src/math.ts', 'src/deep.ts', 'src/fromBase.ts']);
+
+    const affected = affectedProductionFiles({
+      changedTests: ['tests/math.test.ts'],
+      readFileVersions: (path) => files[path] ?? [],
+      knownFiles: known,
+      existingProductionFiles: existing,
+      isProduction,
+      sameFolderTests: false,
+    });
+
+    expect(affected).toEqual(['src/fromBase.ts', 'src/math.ts']);
+  });
+
+  it('maps co-located sibling and behavior-suffix test files when aliases hide static imports', () => {
+    const files: Record<string, string[]> = {
+      'src/math/math.test.ts': ["import { add } from '@math';"],
+      'src/scope/mutationScopeExtra.test.ts': ["import { scope } from '@scope';"],
+      'src/math/math.ts': ['export const add = 1;'],
+      'src/scope/mutationScope.ts': ['export const scope = 1;'],
+      'src/scope/other.ts': ['export const other = 1;'],
+    };
+
+    const known = new Set(Object.keys(files));
+
+    const existing = new Set([
+      'src/math/math.ts',
+      'src/scope/mutationScope.ts',
+      'src/scope/other.ts',
+    ]);
+
+    const affected = affectedProductionFiles({
+      changedTests: ['src/math/math.test.ts', 'src/scope/mutationScopeExtra.test.ts'],
+      readFileVersions: (path) => files[path] ?? [],
+      knownFiles: known,
+      existingProductionFiles: existing,
+      isProduction,
+      sameFolderTests: false,
+    });
+
+    expect(affected).toEqual(['src/math/math.ts', 'src/scope/mutationScope.ts']);
+  });
+
+  it('keeps only same-folder production files when sameFolderTests is true', () => {
+    const files: Record<string, string[]> = {
+      'src/checks/math.test.ts': ["import { add } from '../math/math.ts';"],
+      'src/math/math.test.ts': [
+        "import { add } from './math.ts';\nimport { other } from '../other/other.ts';",
+      ],
+      'src/math/math.ts': ['export const add = 1;'],
+      'src/other/other.ts': ['export const other = 1;'],
+    };
+
+    const known = new Set(Object.keys(files));
+    const existing = new Set(['src/math/math.ts', 'src/other/other.ts']);
+
+    const affected = affectedProductionFiles({
+      changedTests: ['src/checks/math.test.ts', 'src/math/math.test.ts'],
+      readFileVersions: (path) => files[path] ?? [],
+      knownFiles: known,
+      existingProductionFiles: existing,
+      isProduction,
+      sameFolderTests: true,
+    });
+
+    expect(affected).toEqual(['src/math/math.ts']);
+  });
+
+  it('excludes production files that do not exist in both base and current trees', () => {
+    const files: Record<string, string[]> = {
+      'src/a.test.ts': ["import './newFile.ts';\nimport './deletedFile.ts';\nimport './kept.ts';"],
+      'src/newFile.ts': ['export const n = 1;'],
+      'src/deletedFile.ts': ['export const d = 1;'],
+      'src/kept.ts': ['export const k = 1;'],
+    };
+
+    const known = new Set(Object.keys(files));
+    const existing = new Set(['src/kept.ts']);
+
+    const affected = affectedProductionFiles({
+      changedTests: ['src/a.test.ts'],
+      readFileVersions: (path) => files[path] ?? [],
+      knownFiles: known,
+      existingProductionFiles: existing,
+      isProduction,
+      sameFolderTests: false,
+    });
+
+    expect(affected).toEqual(['src/kept.ts']);
+  });
+});

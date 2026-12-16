@@ -100,7 +100,7 @@ const runCommand = (repository: string, args: string[]) => {
   // SAFETY: the command prints one MutationOutcome as JSON on stdout.
   const report = JSON.parse(result.stdout) as MutationOutcome;
 
-  return { status: result.status, report };
+  return { status: result.status, report, stderr: result.stderr };
 };
 
 const survivorLines = ({ survivors }: MutationOutcome) =>
@@ -225,7 +225,86 @@ const trackedProject = (name: string, testSource = importingTest(name), extraCon
     },
   );
 
+describe('mutation changed on a test-only diff', () => {
+  it(
+    `reports only the new survivor after weakening an assertion. ${stryker}`,
+    async () => {
+      const repository = await trackedProject('math.ts');
+
+      commitAll(repository);
+
+      const weaker = importingTest('math.ts').replace('toBe(-2)', 'toBeTypeOf("number")');
+
+      await writeFile(join(repository, 'src/math.test.ts'), weaker);
+      commitAll(repository);
+
+      const { status, report, stderr } = runCommand(repository, ['changed', 'HEAD~1']);
+
+      expect(report.error).toBeUndefined();
+      expect(status).toBe(0);
+      expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator true']);
+      expect(report.status).toBe('survivors');
+      expect(report.totals).toMatchObject({ mutants: 1, survived: 1 });
+      expect(stderr).toContain('Pre-existing survivor: src/math.ts:1:53 ArithmeticOperator');
+    },
+    strykerTimeout,
+  );
+
+  it(
+    `passes an equivalent assertion with a pre-existing survivor. ${stryker}`,
+    async () => {
+      const repository = await trackedProject('math.ts');
+
+      commitAll(repository);
+
+      const equivalent = importingTest('math.ts').replace('toBe(-2)', 'toEqual(-2)');
+
+      await writeFile(join(repository, 'src/math.test.ts'), equivalent);
+
+      const { status, report, stderr } = runCommand(repository, ['changed', 'HEAD']);
+
+      expect(report.error).toBeUndefined();
+      expect(status).toBe(0);
+      expect(report.status).toBe('pass');
+      expect(report.survivors).toEqual([]);
+      expect(report.totals).toMatchObject({ mutants: 1, killed: 1 });
+      expect(stderr).toContain('Pre-existing survivor: src/math.ts:1:53 ArithmeticOperator');
+    },
+    strykerTimeout,
+  );
+});
+
 describe('mutation changed on one tracked file', () => {
+  it(
+    `keeps changed production lines and compares shifted survivors after a test edit. ${stryker}`,
+    async () => {
+      const repository = await trackedProject('math.ts');
+
+      commitAll(repository);
+
+      const inserted = 'export const double = (value: number) => value * 2;\n';
+      const weaker = importingTest('math.ts').replace('toBe(-2)', 'toBeTypeOf("number")');
+
+      await writeFiles(repository, {
+        'src/math.ts': inserted + sources,
+        'src/math.test.ts': weaker,
+      });
+
+      const { status, report, stderr } = runCommand(repository, ['changed', 'HEAD']);
+
+      expect(report.error).toBeUndefined();
+      expect(status).toBe(0);
+
+      expect(survivorLines(report)).toEqual([
+        'src/math.ts:1 ArithmeticOperator false',
+        'src/math.ts:4 UnaryOperator true',
+      ]);
+
+      expect(stderr).toContain('Pre-existing survivor: src/math.ts:2:53 ArithmeticOperator');
+    },
+    strykerTimeout,
+  );
+
   it(
     `reports the whole survivor record of a changed line. ${stryker}`,
     async () => {

@@ -112,6 +112,12 @@ importers:
 
   .:
     dependencies:
+      '@babel/parser':
+        specifier: 8.0.7
+        version: 8.0.7
+      '@babel/types':
+        specifier: 8.0.6
+        version: 8.0.6
       minimatch:
         specifier: 11.0.8
         version: 11.0.8

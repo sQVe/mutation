@@ -27,7 +27,8 @@ mutation report <report.json> [--low-weight <glob>]... [--markdown <path>]
 ```
 
 - `changed <base>` mutates the lines that `git diff -U0 <base>` adds against the working tree, and
-  every line of each untracked file.
+  every line of each untracked production file. Changes to tests also select the production files
+  they exercise. See [Changes to tests](#changes-to-tests).
 - `audit <path>...` mutates whole files.
 - `audit` runs Stryker with `disableBail: true`, so `killedBy` lists every test that fails a mutant.
   `changed` runs with `disableBail: false`. Both override the config value. `audit` also sets
@@ -60,6 +61,26 @@ Each Stryker run gets its own temporary folder as `TMPDIR`, `TMP`, and `TEMP`, a
 removes it after the run. Folders that tests create in `os.tmpdir()` go there, so they are removed
 even when Stryker kills a test that hangs. If the command cannot remove the folder, it names the
 folder on stderr and still writes the report.
+
+## Changes to tests
+
+When a test changes, `changed` looks for production files in both versions of the test. It checks
+JavaScript and TypeScript files named `*.test.*` or `*.spec.*` outside the production globs and
+honors `ignorePatterns`. It follows relative imports through test helpers up to the first production
+file. This includes re-exports, `require` and dynamic imports with string literals. It also checks a
+sibling with the same name, such as `math.ts` for `math.test.ts`. If imports resolve no production
+file, it tries sibling names with a behavior suffix, such as `mathLimits.test.ts` for `math.ts`.
+Computed imports and aliases without a matching sibling can leave files out of scope.
+
+The command mutates each selected production file in the working tree. For survivors on unchanged
+lines, it reruns the corresponding ranges in a temporary copy of `<base>`. Both runs use the current
+Stryker settings and installed dependencies with incremental results off. The base must run with
+those dependencies. The command removes the copy when it finishes.
+
+If an assertion stops killing a mutant, the JSON report lists the survivor even when no production
+line changed. Mutants that already survived or had no coverage at the base appear on stderr as
+`Pre-existing survivor`. They do not count toward the JSON totals or status. Survivors on added
+production lines stay in the report.
 
 ## Defaults
 

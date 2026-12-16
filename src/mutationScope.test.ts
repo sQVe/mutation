@@ -12,6 +12,7 @@ import {
   changedLinesDiffArguments,
   changedScope,
   countedMutants,
+  diffHunks,
   fitCap,
   groupByFolder,
   isIgnoredByPatterns,
@@ -687,5 +688,33 @@ describe('unitTestFiles', () => {
 
   it('gives no test for a folder with only sources', () => {
     expect(unitTestFiles('src/x', ['a.ts'])).toEqual([]);
+  });
+});
+
+describe('diffHunks', () => {
+  it('parses added, modified, and delete-only hunks with old and new line counts', () => {
+    const diff = diffOf('lib/a.ts', [
+      '@@ -0,0 +1,2 @@',
+      '+a',
+      '+b',
+      '@@ -4 +6 @@',
+      '-old',
+      '+new',
+      '@@ -9,3 +10,0 @@',
+      '-x',
+      '-y',
+      '-z',
+    ]);
+
+    expect([...diffHunks(diff)]).toEqual([
+      [
+        'lib/a.ts',
+        [
+          { oldStart: 0, oldCount: 0, newStart: 1, newCount: 2 },
+          { oldStart: 4, oldCount: 1, newStart: 6, newCount: 1 },
+          { oldStart: 9, oldCount: 3, newStart: 10, newCount: 0 },
+        ],
+      ],
+    ]);
   });
 });
