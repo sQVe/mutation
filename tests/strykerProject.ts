@@ -21,7 +21,7 @@ export interface StrykerResponse {
   leaveTemporaryFolder?: 'open' | 'locked' | 'removed' | 'linked' | 'lockedParent';
 }
 
-export interface ReceivedConfig {
+interface ReceivedConfig {
   mutate: string[];
   bun?: { testFiles: string[] };
   vitest?: { related?: boolean; configFile: string };
