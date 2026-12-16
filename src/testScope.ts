@@ -96,7 +96,25 @@ const runtimeImport = (node: Node) => {
   return staticImport(node);
 };
 
-const moduleReferences = (source: string, path: string, exportsOnly: boolean) => {
+const referencedNames = (tree: Node) => {
+  const names = new Set<string>();
+
+  traverseFast(tree, (node) => {
+    if (node.type === 'ImportDeclaration') {
+      return traverseFast.skip;
+    }
+
+    if (node.type === 'Identifier') {
+      names.add(node.name);
+    }
+
+    return undefined;
+  });
+
+  return names;
+};
+
+const moduleReferences = (source: string, path: string, production: boolean) => {
   const plugins: ParserPlugin[] = ['typescript', 'decorators-legacy'];
 
   if (!path.endsWith('.ts') && !path.endsWith('.mts') && !path.endsWith('.cts')) {
@@ -109,12 +127,15 @@ const moduleReferences = (source: string, path: string, exportsOnly: boolean) =>
   try {
     const tree = parse(source, { sourceType: 'unambiguous', sourceFilename: path, plugins });
 
-    traverseFast(tree, (node) => {
-      const reExport =
-        node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration';
+    const names = production ? referencedNames(tree) : undefined;
 
-      if (exportsOnly && !reExport) {
-        return;
+    traverseFast(tree, (node) => {
+      if (names !== undefined && node.type === 'ImportDeclaration' && node.specifiers.length > 0) {
+        const used = node.specifiers.some(({ local }) => names.has(local.name));
+
+        if (!used) {
+          return;
+        }
       }
 
       const target = runtimeImport(node);
@@ -235,9 +256,7 @@ const collectTargets = (
       continue;
     }
 
-    if (isSourceFile(target)) {
-      pending.add(target);
-    }
+    pending.add(target);
 
     if (options.isProduction(target)) {
       found.add(target);
@@ -251,15 +270,23 @@ const productionImportsOf = (testFile: string, options: AffectedProductionOption
   let hasImports = false;
 
   for (const current of pending) {
-    const exportsOnly = options.isProduction(current);
+    if (!isSourceFile(current)) {
+      continue;
+    }
+
+    const production = options.isProduction(current);
 
     const references = options
       .readFileVersions(current)
-      .map((source) => moduleReferences(source, current, exportsOnly));
+      .map((source) => moduleReferences(source, current, production));
 
     for (const reference of references) {
       if (reference === undefined) {
-        return { found: new Set(options.existingProductionFiles), pending, hasImports: true };
+        return {
+          found: new Set(options.existingProductionFiles),
+          pending: options.changedPaths,
+          hasImports: true,
+        };
       }
 
       hasImports ||= reference.hasImports;

@@ -1,8 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+} from 'node:fs';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import type { BaselineComparisonContext } from './baseline.ts';
+import { errorMessageOf } from './errorMessage.ts';
 import { withTemporaryFolder } from './mutationRun.ts';
 import {
   changedLinesDiffArguments,
@@ -11,14 +20,11 @@ import {
   isUnitTestFile,
 } from './mutationScope.ts';
 import type { FileScope } from './mutationScope.ts';
-import {
-  affectedProductionFiles,
-  changedTestFiles,
-  isSourceFile,
-  isTestFile,
-} from './testScope.ts';
+import { affectedProductionFiles, changedTestFiles, isSourceFile } from './testScope.ts';
 
 export interface Selection {
+  root?: string;
+  setupError?: string;
   scopes: FileScope[];
   comparison?: { root: string; context: BaselineComparisonContext; production: FileScope[] };
 }
@@ -29,6 +35,7 @@ interface Options {
   sameFolderTests: boolean;
   isProduction: (path: string) => boolean;
   isIgnored: (path: string) => boolean;
+  vitestConfig?: string;
 }
 
 export const git = (cwd: string, ...args: string[]): string =>
@@ -36,16 +43,21 @@ export const git = (cwd: string, ...args: string[]): string =>
 
 const pathsOf = (output: string) => output.split('\0').filter((path) => path !== '');
 
-const comparisonBase = (root: string, revision: string) => {
-  const [left = '', right = ''] = revision.split('...');
+const comparisonRange = (root: string, revision: string) => {
+  if (revision.endsWith('^!')) {
+    const end = revision.slice(0, -'^!'.length);
 
-  if (revision.includes('...')) {
-    return git(root, 'merge-base', '--', left || 'HEAD', right || 'HEAD').trim();
+    return { start: `${end}^`, end };
   }
 
-  const [start = ''] = revision.split('..');
+  const [left = '', right = ''] = revision.split(/\.\.\.?/);
+  const end = right || 'HEAD';
 
-  return start === '' ? 'HEAD' : start;
+  const start = revision.includes('...')
+    ? git(root, 'merge-base', '--', left || 'HEAD', end).trim()
+    : left || 'HEAD';
+
+  return { start, end };
 };
 
 const renamedFiles = (root: string, revision: string) => {
@@ -92,6 +104,28 @@ const filesInTree = (root: string, paths: string[]) =>
     }),
   );
 
+const setupChanged = (
+  directory: string,
+  paths: Set<string>,
+  changes: string[],
+  config?: string,
+) => {
+  const configs =
+    config === undefined
+      ? [...paths].filter((path) => /^(?:vitest|vite)\.config\.[cm]?[jt]s$/.test(path))
+      : [config];
+
+  return configs.some((path) => {
+    if (!paths.has(path)) {
+      return false;
+    }
+
+    const source = readFileSync(join(directory, path), 'utf8');
+
+    return source.includes('setupFiles') && changes.some((change) => source.includes(change));
+  });
+};
+
 const affectedFiles = (options: Options, changes: string[], baseline: string, base: string) => {
   const { root, isProduction, sameFolderTests } = options;
 
@@ -117,15 +151,15 @@ const affectedFiles = (options: Options, changes: string[], baseline: string, ba
   }
 
   const affected = (directory: string, knownFiles: Set<string>, production: Set<string>) => {
-    const helpers = changes.some((path) => !isTestFile(path));
-    const candidates = helpers ? [...knownFiles] : changes;
-    const tests = changedTestFiles(candidates, isProduction, options.isIgnored);
-    const existing = tests.filter((path) => knownFiles.has(path));
-    const changedTests = sameFolderTests ? existing.filter(isUnitTestFile) : existing;
+    const tests = changedTestFiles([...knownFiles], isProduction, options.isIgnored);
+    const changedTests = sameFolderTests ? tests.filter(isUnitTestFile) : tests;
+    const inputs = setupChanged(directory, knownFiles, changes, options.vitestConfig)
+      ? changedTests
+      : changes;
 
     return affectedProductionFiles({
       changedTests,
-      changedPaths: new Set(changes),
+      changedPaths: new Set(inputs),
       readFileVersions: (path) => [readFileSync(join(directory, path), 'utf8')],
       knownFiles,
       existingProductionFiles: production,
@@ -140,38 +174,101 @@ const affectedFiles = (options: Options, changes: string[], baseline: string, ba
   return new Map([...basePaths].filter(([path, old]) => selected.has(path) || previous.has(old)));
 };
 
-// Stryker discovers only real node_modules directories when it builds its sandbox.
-const linkDependencies = (root: string, baseline: string): void => {
-  const modules = join(root, 'node_modules');
-  const target = join(baseline, 'node_modules');
+const installedModules = (directory: string, searchParents: boolean): string | undefined => {
+  const local = join(directory, 'node_modules');
 
-  if (
-    lstatSync(modules, { throwIfNoEntry: false })?.isDirectory() === true &&
-    lstatSync(target, { throwIfNoEntry: false }) === undefined
-  ) {
-    mkdirSync(target);
-
-    for (const entry of readdirSync(modules, { withFileTypes: true })) {
-      const kind = entry.isFile() ? 'file' : 'junction';
-
-      symlinkSync(join(modules, entry.name), join(target, entry.name), kind);
-    }
+  if (statSync(local, { throwIfNoEntry: false })?.isDirectory() === true) {
+    return local;
   }
 
-  for (const entry of readdirSync(baseline, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name === 'node_modules') {
+  const parent = dirname(directory);
+
+  return searchParents && parent !== directory ? installedModules(parent, true) : undefined;
+};
+
+const linkPackages = (modules: string, target: string, root: string, snapshot: string): void => {
+  mkdirSync(target);
+
+  for (const entry of readdirSync(modules, { withFileTypes: true })) {
+    const source = join(modules, entry.name);
+    const destination = join(target, entry.name);
+
+    if (entry.name.startsWith('@') && entry.isDirectory()) {
+      linkPackages(source, destination, root, snapshot);
+
       continue;
     }
 
-    const current = join(root, entry.name);
+    const resolved = entry.isSymbolicLink() ? realpathSync(source) : source;
+    const path = relative(root, resolved);
 
-    if (lstatSync(current, { throwIfNoEntry: false })?.isDirectory() === true) {
-      linkDependencies(current, join(baseline, entry.name));
+    const external =
+      isAbsolute(path) || path.startsWith('..') || path.split(sep).includes('node_modules');
+
+    const local = entry.isSymbolicLink() && !external;
+    const dependency = local ? join(snapshot, path) : source;
+    const kind = entry.isFile() ? 'file' : 'junction';
+
+    symlinkSync(dependency, destination, kind);
+  }
+};
+
+// Stryker discovers only real node_modules directories when it builds its sandbox.
+const linkDependencies = (root: string, snapshot: string): void => {
+  const pending = new Set(['']);
+
+  for (const path of pending) {
+    const directory = join(snapshot, path);
+    const modules = installedModules(join(root, path), path === '');
+    const target = join(directory, 'node_modules');
+
+    if (modules !== undefined && lstatSync(target, { throwIfNoEntry: false }) === undefined) {
+      linkPackages(modules, target, root, snapshot);
+    }
+
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name === '.git') {
+        continue;
+      }
+
+      const child = join(path, entry.name);
+
+      if (lstatSync(join(root, child), { throwIfNoEntry: false })?.isDirectory() === true) {
+        pending.add(child);
+      }
     }
   }
 };
 
-export const withChangedFiles = async <Result>(
+const checkout = (root: string, directory: string, revision: string) => {
+  const commit = git(
+    root,
+    'rev-parse',
+    '--verify',
+    '--end-of-options',
+    `${revision}^{commit}`,
+  ).trim();
+
+  const hooks = `core.hooksPath=${join(directory, '.git', 'hooks')}`;
+
+  git(
+    root,
+    '-c',
+    hooks,
+    'clone',
+    '--shared',
+    '--no-checkout',
+    '--quiet',
+    '--template=',
+    '--',
+    root,
+    directory,
+  );
+
+  git(directory, '-c', hooks, 'checkout', '--detach', '--quiet', commit);
+};
+
+const selectChanges = async <Result>(
   options: Options,
   run: (selection: Selection) => Promise<Result>,
 ): Promise<Result> => {
@@ -193,34 +290,34 @@ export const withChangedFiles = async <Result>(
 
   const tests = [...pathsOf(names), ...untracked]
     .map((path) => path.replace(/(^|\/)__snapshots__\/(.+)\.snap$/, '$1$2'))
-    .filter((path) => isSourceFile(path) && !isProduction(path) && !isIgnored(path))
-    .filter((path) => !options.sameFolderTests || !isTestFile(path) || isUnitTestFile(path));
+    .filter((path) => isSourceFile(path) || path.endsWith('.json'))
+    .filter((path) => !isProduction(path) && !isIgnored(path));
 
   if (tests.length === 0) {
     return run({ scopes });
   }
 
   return withTemporaryFolder('mutation-base-', async (baseline) => {
-    const revision = comparisonBase(root, base);
+    let affected: Map<string, string>;
 
-    git(
-      root,
-      `--work-tree=${baseline}`,
-      'restore',
-      '--overlay',
-      '--worktree',
-      `--source=${revision}`,
-      '--',
-      '.',
-    );
+    try {
+      checkout(root, baseline, base);
+      affected = affectedFiles(options, tests, baseline, base);
 
-    const affected = affectedFiles(options, tests, baseline, revision);
+      for (const path of untracked) {
+        affected.delete(path);
+      }
+
+      if (affected.size > 0) {
+        linkDependencies(root, baseline);
+      }
+    } catch (error) {
+      return run({ scopes, setupError: `Base comparison failed: ${errorMessageOf(error)}` });
+    }
 
     if (affected.size === 0) {
       return run({ scopes });
     }
-
-    linkDependencies(root, baseline);
 
     const combined = new Map(scopes.map((scope) => [scope.path, scope]));
 
@@ -238,5 +335,35 @@ export const withChangedFiles = async <Result>(
       scopes: [...combined.values()].toSorted((left, right) => (left.path < right.path ? -1 : 1)),
       comparison: { root: baseline, context, production: scopes },
     });
+  });
+};
+
+export const withChangedFiles = async <Result>(
+  options: Options,
+  run: (selection: Selection) => Promise<Result>,
+): Promise<Result> => {
+  const { root, base } = options;
+
+  if (!base.includes('..') && !base.endsWith('^!')) {
+    return selectChanges(options, run);
+  }
+
+  const range = comparisonRange(root, base);
+
+  const start = git(
+    root,
+    'rev-parse',
+    '--verify',
+    '--end-of-options',
+    `${range.start}^{commit}`,
+  ).trim();
+
+  return withTemporaryFolder('mutation-endpoint-', async (directory) => {
+    checkout(root, directory, range.end);
+    linkDependencies(root, directory);
+
+    return selectChanges({ ...options, root: directory, base: start }, (selection) =>
+      run({ ...selection, root: directory }),
+    );
   });
 };

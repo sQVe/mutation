@@ -13,7 +13,7 @@ imports = ["mutationReport", "mutationScope"]
 [modules.changedFiles]
 path = "src/changedFiles.ts"
 public = []
-imports = ["baseline", "mutationRun", "mutationScope", "testScope"]
+imports = ["baseline", "errorMessage", "mutationRun", "mutationScope", "testScope"]
 
 [modules.cli]
 path = "src/cli.ts"

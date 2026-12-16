@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -226,6 +226,93 @@ const trackedProject = (name: string, testSource = importingTest(name), extraCon
   );
 
 describe('mutation changed on a test-only diff', () => {
+  const exact = `import { describe, expect, it } from 'vitest';
+import { add } from './math.ts';
+describe('math', () => it('adds numbers', () => expect(add(3, 1)).toBe(4)));
+`;
+
+  const loose = exact.replace('toBe(4)', 'toBeTypeOf("number")');
+  const addition = 'export const add = (a: number, b: number) => a + b;\n';
+
+  const projectWithTest = (test: string) =>
+    createProject(
+      { ...baseConfig, ...runnerConfig.vitest },
+      { 'src/math.ts': addition, 'src/math.test.ts': test },
+    );
+
+  it(
+    'detects a weakened grouped assertion',
+    async () => {
+      const repository = await projectWithTest(exact);
+
+      commitAll(repository);
+      await writeFile(join(repository, 'src/math.test.ts'), loose);
+
+      const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+      expect(report.error).toBeUndefined();
+      expect(status).toBe(0);
+      expect(survivorLines(report)).toEqual(['src/math.ts:1 ArithmeticOperator true']);
+    },
+    strykerTimeout,
+  );
+
+  it(
+    'passes a strengthened grouped assertion',
+    async () => {
+      const repository = await projectWithTest(loose);
+
+      commitAll(repository);
+      await writeFile(join(repository, 'src/math.test.ts'), exact);
+
+      const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+      expect(status).toBe(0);
+      expect(report.status).toBe('pass');
+      expect(report.totals.killed).toBe(1);
+      expect(report.survivors).toEqual([]);
+    },
+    strykerTimeout,
+  );
+
+  it(
+    'reports lost coverage on deletion of the sole test',
+    async () => {
+      const repository = await projectWithTest(exact);
+
+      commitAll(repository);
+      await rm(join(repository, 'src/math.test.ts'));
+
+      const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+      expect(report.error).toBeUndefined();
+      expect(status).toBe(0);
+      expect(survivorLines(report)).toEqual(['src/math.ts:1 ArithmeticOperator false']);
+    },
+    strykerTimeout,
+  );
+
+  it(
+    'compares the first test with an uncovered base',
+    async () => {
+      const repository = await createProject(
+        { ...baseConfig, ...runnerConfig.vitest },
+        { 'src/math.ts': addition },
+      );
+
+      commitAll(repository);
+      await writeFile(join(repository, 'src/math.test.ts'), loose);
+
+      const { status, report, stderr } = runCommand(repository, ['changed', 'HEAD']);
+
+      expect(report.error).toBeUndefined();
+      expect(status).toBe(0);
+      expect(report.survivors).toEqual([]);
+      expect(stderr).toContain('Pre-existing survivor: src/math.ts:1');
+    },
+    strykerTimeout,
+  );
+
   it(
     `compares Bun same-folder tests after a production rename. ${stryker}`,
     async () => {

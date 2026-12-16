@@ -150,7 +150,9 @@ const assertSupportedIgnorers = (command: Command, config: StrykerConfig) => {
 const runScopesFor = async (
   root: string,
   config: StrykerConfig,
-  command: Command,
+  command: Pick<Command, 'maxMutants' | 'sameFolderTests'> & {
+    mode: Command['mode'] | 'comparison';
+  },
   scopes: FileScope[],
 ) => {
   const mutantsOf = new Map<string, InstrumentedMutants>();
@@ -248,7 +250,13 @@ const compareWithBase = async (
 ) => {
   try {
     const scopes = baselineScopesForSurvivors(current, comparison.context);
-    const baseline = await runScopesFor(comparison.root, settings, command, scopes);
+
+    const baseline = await runScopesFor(
+      comparison.root,
+      settings,
+      { mode: 'comparison', sameFolderTests: command.sameFolderTests },
+      scopes,
+    );
 
     if (baseline.unmutated.length > 0) {
       throw new Error(`Could not compare base mutants in ${baseline.unmutated.join(', ')}`);
@@ -283,7 +291,8 @@ const runSelection = async (
     return countedMutants(mutants);
   });
 
-  const current = await runScopesFor(root, settings, command, budget.scopes);
+  const mode = comparison === undefined ? command.mode : 'comparison';
+  const current = await runScopesFor(root, settings, { ...command, mode }, budget.scopes);
 
   const result =
     comparison !== undefined && current.stryker !== undefined
@@ -293,7 +302,13 @@ const runSelection = async (
   const sources = result.stryker === undefined ? {} : readSources(root, result.stryker);
   const unmutated = [...new Set([...current.unmutated, ...budget.skipped])].toSorted();
 
-  return buildMutationReport({ mode: command.mode, ...result, sources, unmutated });
+  return buildMutationReport({
+    mode: command.mode,
+    ...result,
+    sources,
+    unmutated,
+    ...(selection.setupError === undefined ? {} : { error: selection.setupError }),
+  });
 };
 
 export const mutate = async (
@@ -313,9 +328,12 @@ export const mutate = async (
   const isProduction = (path: string) =>
     isProductionFile(path, config.mutate, matchesGlob, root) && !isIgnored(path);
 
-  const run = (selection: Selection) => runSelection(root, config, command, selection);
+  const run = (selection: Selection) =>
+    runSelection(selection.root ?? root, config, command, selection);
 
   if (command.mode === 'changed') {
+    const vitestConfig = config.vitest?.['configFile'];
+
     return withChangedFiles(
       {
         root,
@@ -323,6 +341,9 @@ export const mutate = async (
         sameFolderTests: command.sameFolderTests,
         isProduction,
         isIgnored,
+        ...(typeof vitestConfig === 'string'
+          ? { vitestConfig: relative(root, resolve(root, vitestConfig)) }
+          : {}),
       },
       run,
     );

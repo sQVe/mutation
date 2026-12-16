@@ -128,7 +128,7 @@ describe('resolveRelativeSpecifier', () => {
 });
 
 describe('affectedProductionFiles', () => {
-  it('maps direct, transitive-helper, and deleted-import production files without recursing through production code', () => {
+  it('maps direct, transitive-helper, and deleted-import production files without following unused production imports', () => {
     const files: Record<string, string[]> = {
       'tests/math.test.ts': [
         "import { helper } from './helper.ts';\nimport { deleted } from '../src/fromBase.ts';",
@@ -310,5 +310,38 @@ describe('additional module entry points', () => {
         'tests/math.test.ts',
       ),
     ).toEqual(['src/math.ts']);
+  });
+});
+
+describe('transitive dependencies', () => {
+  it('follows production imports used by exported functions and CommonJS', () => {
+    const files = {
+      'tests/value.test.ts': "import '../src/index';",
+      'src/index.ts': "module.exports = require('./facade');",
+      'src/facade.ts': "import {compute} from './engine'; export const value = () => compute();",
+      'src/engine.ts': 'export const compute = () => 1;',
+    };
+
+    expect(fromTest(files, 'tests/value.test.ts')).toEqual([
+      'src/engine.ts',
+      'src/facade.ts',
+      'src/index.ts',
+    ]);
+  });
+
+  it('includes changed helpers behind an unparsed importer', () => {
+    const files = ['tests/value.test.ts', 'tests/helper.ts', 'src/math.ts'];
+
+    const result = affectedProductionFiles({
+      changedTests: [files[0] ?? ''],
+      changedPaths: new Set(['tests/helper.ts']),
+      knownFiles: new Set(files),
+      existingProductionFiles: new Set(['src/math.ts']),
+      isProduction,
+      sameFolderTests: false,
+      readFileVersions: () => ["import './helper'; value |> check;"],
+    });
+
+    expect(result).toEqual(['src/math.ts']);
   });
 });

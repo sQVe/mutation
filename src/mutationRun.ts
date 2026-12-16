@@ -39,7 +39,7 @@ export type InstrumentedMutants = readonly {
 export interface StrykerRun {
   root: string;
   config: StrykerConfig;
-  mode: MutationMode;
+  mode: MutationMode | 'comparison';
   scopes: FileScope[];
   sameFolderTests: boolean;
   mutantsOf: Map<string, InstrumentedMutants>;
@@ -187,16 +187,103 @@ const spawnStrykerWithTemporaryFolder = (root: string, configPath: string) => {
   }
 };
 
-const runStryker = (
-  root: string,
-  directory: string,
-  name: string,
-  config: StrykerConfig,
-  scopes: FileScope[],
-  mode: MutationMode,
-) => {
+// The instrumenter counts lines and columns from 0, the report from 1.
+const noCoverageMutants = (found: InstrumentedMutants): Mutant[] =>
+  found
+    .filter(({ status }) => status !== 'Ignored')
+    .map(({ mutatorName, replacement, location }) => ({
+      mutatorName,
+      replacement,
+      status: 'NoCoverage',
+      location: {
+        start: { line: location.start.line + 1, column: location.start.column + 1 },
+        end: { line: location.end.line + 1, column: location.end.column + 1 },
+      },
+    }));
+
+const uncoveredReport = ({ scopes, mutantsOf }: StrykerRun): StrykerReport => {
+  const files: StrykerReport['files'] = {};
+
+  for (const { path } of scopes) {
+    files[path] = { mutants: noCoverageMutants(mutantsOf.get(path) ?? []) };
+  }
+
+  return { files };
+};
+
+// Stryker 10 joins suite names with spaces. Vitest 5 matches them with " > ", so the
+// per-test pattern can skip every grouped assertion. Keep the covering files instead.
+const comparisonPlugin = (
+  runner: string,
+  empty: string,
+) => `import { writeFileSync } from 'node:fs';
+import { strykerPlugins as original } from ${JSON.stringify(runner)};
+export { strykerValidationSchema } from ${JSON.stringify(runner)};
+
+export const strykerPlugins = original.map((plugin) => {
+  const factory = (injector) => {
+    const runner = plugin.factory(injector);
+    const dryRun = runner.dryRun.bind(runner);
+    const mutantRun = runner.mutantRun.bind(runner);
+
+    runner.dryRun = async (options) => {
+      const result = await dryRun(options);
+
+      if (result.status === 'complete' && result.tests.length === 0) {
+        writeFileSync(${JSON.stringify(empty)}, '');
+      }
+
+      return result;
+    };
+
+    runner.mutantRun = (options) => {
+      if (!options.testFilter) {
+        return mutantRun(options);
+      }
+
+      const files = options.testFilter.map((id) => id.split('#')[0] + '#');
+
+      return mutantRun({ ...options, testFilter: [...new Set(files)] });
+    };
+
+    return runner;
+  };
+
+  factory.inject = plugin.factory.inject;
+  return { ...plugin, factory };
+});
+`;
+
+const comparisonConfig = (run: StrykerRun, configPath: string) => {
+  const { config, root, mode } = run;
+
+  if (mode !== 'comparison' || config.testRunner !== 'vitest') {
+    return config;
+  }
+
+  const runner = '@stryker-mutator/vitest-runner';
+  const modulePath = resolveFrom(join(root, 'package.json'), runner);
+
+  if (modulePath === undefined) {
+    return config;
+  }
+
+  const plugin = `${configPath}.mjs`;
+  const url = pathToFileURL(modulePath).href;
+  const plugins = (config.plugins ?? []).filter((name) => name !== runner);
+
+  writeFileSync(plugin, comparisonPlugin(url, `${configPath}.empty`));
+  plugins.push(plugin);
+
+  return { ...config, plugins, allowEmpty: true };
+};
+
+const runStryker = (run: StrykerRun, directory: string, name: string) => {
+  const { root, scopes } = run;
+  const mode = run.mode === 'comparison' ? 'changed' : run.mode;
   const reportPath = join(directory, `${name}.mutation.json`);
   const configPath = join(directory, `${name}.stryker.config.json`);
+  const config = comparisonConfig(run, configPath);
   const merged = mergedConfig(config, scopes.flatMap(mutatePatterns), reportPath, mode);
 
   writeFileSync(configPath, JSON.stringify(merged, undefined, 2));
@@ -207,21 +294,18 @@ const runStryker = (
     throw new Error(`Stryker exited with status ${stryker.status}. See its output on stderr.`);
   }
 
+  if (existsSync(`${configPath}.empty`)) {
+    return uncoveredReport(run);
+  }
+
   return parseReport(reportPath);
 };
 
 const refusedSetting = (markerPath: string): string | undefined =>
   existsSync(markerPath) ? readFileSync(markerPath, 'utf8') : undefined;
 
-const runFolder = (
-  root: string,
-  directory: string,
-  index: number,
-  config: StrykerConfig,
-  mode: MutationMode,
-  folderScopes: FileScope[],
-  testFiles: string[],
-) => {
+const runFolder = (run: StrykerRun, directory: string, index: number, testFiles: string[]) => {
+  const { root, config } = run;
   const vitestConfigFile = join(directory, `${index}.vitest.config.mjs`);
   const markerPath = join(directory, `${index}.projects-marker`);
   const withTests = configWithTestFiles(config, testFiles, vitestConfigFile);
@@ -240,7 +324,7 @@ const runFolder = (
   }
 
   try {
-    return runStryker(root, directory, String(index), withTests, folderScopes, mode);
+    return runStryker({ ...run, config: withTests }, directory, String(index));
   } catch (error) {
     const refused = refusedSetting(markerPath);
     const base = projectVitestConfig(root, config);
@@ -256,53 +340,26 @@ const runFolder = (
   }
 };
 
-// The instrumenter counts lines and columns from 0, the report from 1.
-const noCoverageMutants = (found: InstrumentedMutants): Mutant[] =>
-  found
-    .filter(({ status }) => status !== 'Ignored')
-    .map(({ mutatorName, replacement, location }) => ({
-      mutatorName,
-      replacement,
-      status: 'NoCoverage',
-      location: {
-        start: { line: location.start.line + 1, column: location.start.column + 1 },
-        end: { line: location.end.line + 1, column: location.end.column + 1 },
-      },
-    }));
-
 // Runs Stryker once per folder, with only the unit tests of that folder. A folder with no unit test
 // gets no run: all its mutants have no coverage.
 const runPerFolder = (run: StrykerRun, directory: string) => {
   assertFolderRunner(run.config);
 
   const reports: StrykerReport[] = [];
-  const uncovered: StrykerReport = { files: {} };
 
-  for (const [folder, folderScopes] of groupByFolder(run.scopes)) {
+  for (const [folder, scopes] of groupByFolder(run.scopes)) {
     const testFiles = unitTestFiles(folder, readdirSync(join(run.root, folder)));
+    const folderRun = { ...run, scopes };
 
-    if (testFiles.length > 0) {
-      reports.push(
-        runFolder(
-          run.root,
-          directory,
-          reports.length,
-          run.config,
-          run.mode,
-          folderScopes,
-          testFiles,
-        ),
-      );
+    const report =
+      testFiles.length === 0
+        ? uncoveredReport(folderRun)
+        : runFolder(folderRun, directory, reports.length, testFiles);
 
-      continue;
-    }
-
-    for (const { path } of folderScopes) {
-      uncovered.files[path] = { mutants: noCoverageMutants(run.mutantsOf.get(path) ?? []) };
-    }
+    reports.push(report);
   }
 
-  return mergeStrykerReports([...reports, uncovered]);
+  return mergeStrykerReports(reports);
 };
 
 export const runStrykerReport = (run: StrykerRun): StrykerReport => {
@@ -313,7 +370,7 @@ export const runStrykerReport = (run: StrykerRun): StrykerReport => {
       return runPerFolder(run, directory);
     }
 
-    return runStryker(run.root, directory, '0', run.config, run.scopes, run.mode);
+    return runStryker(run, directory, '0');
   } finally {
     removeTemporaryFolder(directory);
   }
