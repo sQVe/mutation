@@ -66,21 +66,28 @@ folder on stderr and still writes the report.
 
 When a test changes, `changed` looks for production files in both versions of the test. It checks
 JavaScript and TypeScript tests outside the production globs and honors `ignorePatterns`. It
-recognizes `.test`, `.spec`, `_test`, `_spec` and files in `__tests__`. Edits to imported helpers
-and matching files in `__snapshots__` also select tests.
+recognizes `.test`, `.spec`, `_test`, `_spec` and files in `__tests__`. Edits to imported helpers,
+JSON fixtures and matching files in `__snapshots__` also select tests. A literal setup path in
+`setupFiles` in the Vitest configuration selects the suite. Computed paths can be missed.
 
-The command follows relative imports through test helpers and production re-exports. It recognizes
+The command follows relative imports through test helpers and production modules. It recognizes
 string literals in imports, `require` and dynamic imports. It also checks a sibling with the same
 name, such as `math.ts` for `math.test.ts`. If imports resolve no production file, it tries sibling
 names with a behavior suffix, such as `mathLimits.test.ts` for `math.ts`. Computed imports and
-aliases without a matching sibling can leave files out of scope. An unsupported syntax in a changed
-test can widen the comparison to all production files.
+aliases without a matching sibling can leave files out of scope. Syntax the parser cannot read can
+widen the comparison to all production files.
 
 The command mutates each selected production file in the working tree. For survivors outside the
 changed production ranges, it reruns the corresponding ranges in a temporary copy of `<base>`. Both
 runs use the current Stryker settings and installed dependencies with incremental results off. The
 command removes the copy when it finishes. If the base run fails, the command exits 1 and keeps the
-results for changed production lines.
+results for changed production lines. Temporary checkouts contain tracked files. Tests that depend
+on ignored build output need a build step in Stryker. A two-dot or three-dot Git range runs the
+right endpoint in a temporary checkout too.
+
+Vitest comparisons run the covering test files. This avoids skipping grouped tests when Stryker and
+Vitest use different separators in test names. A successful dry run with no related Vitest tests
+counts as no coverage. This lets the command compare the first or last test of a file.
 
 When an assertion stops killing a mutant, the JSON report lists the survivor even when no production
 line changed. Mutants that already survived or had no coverage at the base appear on stderr as
@@ -172,10 +179,11 @@ A minimal config for Vitest:
 Without `--max-mutants`, every file in scope runs. With it, the command counts the mutants of each
 file with the Stryker instrumenter before the run. Ignored mutants do not count. Files get their
 budget in path order. In mixed diffs the command reserves the budget for changed production lines
-first. A file can appear in both the results and `unmutated` if only its changed lines fit. A file
-that does not fit is not mutated and is listed in `unmutated`. Later files that fit still run. After
-the run, a file that had mutants in the count but none in Stryker's report is also listed in
-`unmutated`. The exit code is 1 in both modes when any file is unmutated.
+first. The cap applies to current mutants. The base reruns the ranges needed for comparison. A file
+can appear in both the results and `unmutated` if only its changed lines fit. A file that does not
+fit is not mutated and is listed in `unmutated`. Later files that fit still run. After the run, a
+file that had mutants in the count but none in Stryker's report is also listed in `unmutated`. The
+exit code is 1 in both modes when any file is unmutated.
 
 The count includes static mutants, because Stryker finds them only after its first test run. With
 `ignoreStatic` they count against the cap although Stryker ignores them.

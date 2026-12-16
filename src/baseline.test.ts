@@ -290,3 +290,41 @@ describe('test comparison across source edits', () => {
     expect(result.report.files['src/other.ts']?.mutants).toEqual([]);
   });
 });
+
+describe('ambiguous mixed results', () => {
+  it('preserves invalid production lines when removing old survivors', () => {
+    const current = reportOf({ 'src/math.ts': [mutantAt(1), mutantAt(2, 'CompileError')] });
+    const base = reportOf({ 'src/math.ts': [mutantAt(1)] });
+    const context = emptyContext({
+      productionRangesByFile: new Map([['src/math.ts', [{ start: 2, end: 2 }]]]),
+    });
+
+    expect(
+      filterReportWithBaseline(current, base, context).report.files['src/math.ts']?.mutants,
+    ).toEqual([mutantAt(2, 'CompileError')]);
+  });
+
+  it('matches a block with a shifted opening column across a changed signature', () => {
+    const moved = mutantSpan(1, 3);
+
+    moved.location.start.column = 8;
+    const current = reportOf({ 'src/math.ts': [moved] });
+    const base = reportOf({ 'src/math.ts': [mutantSpan(1, 3)] });
+
+    const context = emptyContext({
+      hunksByFile: new Map([
+        ['src/math.ts', [{ oldStart: 1, oldCount: 1, newStart: 1, newCount: 1 }]],
+      ]),
+      productionRangesByFile: new Map([['src/math.ts', [{ start: 1, end: 1 }]]]),
+    });
+
+    expect(filterReportWithBaseline(current, base, context).preExisting).toHaveLength(1);
+  });
+
+  it('reports a survivor after a previous timeout', () => {
+    const current = reportOf({ 'src/math.ts': [mutantAt(1)] });
+    const base = reportOf({ 'src/math.ts': [mutantAt(1, 'Timeout')] });
+
+    expect(filterReportWithBaseline(current, base, emptyContext()).report).toEqual(current);
+  });
+});

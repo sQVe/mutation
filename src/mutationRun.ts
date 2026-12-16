@@ -188,24 +188,24 @@ const spawnStrykerWithTemporaryFolder = (root: string, configPath: string) => {
 };
 
 // The instrumenter counts lines and columns from 0, the report from 1.
-const noCoverageMutants = (found: InstrumentedMutants): Mutant[] =>
-  found
-    .filter(({ status }) => status !== 'Ignored')
-    .map(({ mutatorName, replacement, location }) => ({
-      mutatorName,
-      replacement,
-      status: 'NoCoverage',
-      location: {
-        start: { line: location.start.line + 1, column: location.start.column + 1 },
-        end: { line: location.end.line + 1, column: location.end.column + 1 },
-      },
-    }));
+export const untestedMutants = (found: InstrumentedMutants): Mutant[] =>
+  found.map(({ mutatorName, replacement, location, status }) => ({
+    mutatorName,
+    replacement,
+    status: status === 'Ignored' ? 'Ignored' : 'NoCoverage',
+    location: {
+      start: { line: location.start.line + 1, column: location.start.column + 1 },
+      end: { line: location.end.line + 1, column: location.end.column + 1 },
+    },
+  }));
 
 const uncoveredReport = ({ scopes, mutantsOf }: StrykerRun): StrykerReport => {
   const files: StrykerReport['files'] = {};
 
   for (const { path } of scopes) {
-    files[path] = { mutants: noCoverageMutants(mutantsOf.get(path) ?? []) };
+    const mutants = untestedMutants(mutantsOf.get(path) ?? []);
+
+    files[path] = { mutants: mutants.filter(({ status }) => status !== 'Ignored') };
   }
 
   return { files };

@@ -93,6 +93,53 @@ const editMath = (root: string) =>
   );
 
 describe('mutate in changed mode', () => {
+  it('skips a previously ignored mutant even when the entire base range was ignored', async () => {
+    const current = {
+      ...mutantAt(2),
+      mutatorName: 'StringLiteral',
+      replacement: '""',
+      location: { start: { line: 2, column: 2 }, end: { line: 2, column: 9 } },
+    };
+
+    const project = await strykerProjectWith(
+      {
+        'src/math.ts': "throw new Error(\n 'hello'\n);",
+        'src/math.test.ts': "import './math.ts';",
+      },
+      [{ report: reportOf({ 'src/math.ts': [current] }) }],
+    );
+
+    await project.write({
+      'src/math.ts': "export const value = (\n 'hello'\n);",
+      'src/math.test.ts': "import './math.ts'; // edit",
+    });
+
+    const { report } = await mutate(changed(), project.root);
+
+    expect(report.error).toBeUndefined();
+    expect(report.survivors).toEqual([]);
+  });
+
+  it('excludes a partial block from production results on a base failure', async () => {
+    const block = mutantAt(1);
+    block.location.end.line = 3;
+    const project = await strykerProjectWith({}, [{ status: 1 }]);
+
+    await runGit(project.root, ['add', '-f', 'stryker-stub.json']);
+    await commitAll(project.root, 'base failure');
+    await project.respondWith([{ report: reportOf({ 'src/math.ts': [block, mutantAt(3)] }) }]);
+
+    await project.write({
+      'src/math.ts': math.replace('left + right', 'right + left'),
+      'src/math.test.ts': "import './math.ts';",
+    });
+
+    const { report } = await mutate(changed(), project.root);
+
+    expect(report.status).toBe('error');
+    expect(report.survivors).toEqual([]);
+  });
+
   it('reports an unmutated base without trusting stale incremental results', async () => {
     const project = await strykerProjectWith(
       {
@@ -364,6 +411,7 @@ describe('mutate in changed mode with a mutant cap', () => {
     expect(calls[0]?.config['incremental']).toBe(false);
     expect(report.survivors.map(({ line }) => line)).toEqual([3]);
     expect(report.unmutated).toEqual(['src/math.ts']);
+    expect(report.error).toContain('not fully mutated');
     expect(exitCode).toBe(1);
   });
 

@@ -325,7 +325,7 @@ const auditList = (facts: MutationFacts) =>
   facts.stryker === undefined ? [] : testsWithNoUniqueKillOf(facts.stryker, facts.sources);
 
 const unmutatedMessage = (unmutated: string[]) =>
-  `${unmutated.length} file(s) were not mutated: the mutant cap left them out, or Stryker selected none of their mutants.`;
+  `${unmutated.length} file(s) were not fully mutated. The cap excluded some or all of their scope, or Stryker reported no mutants.`;
 
 const survivorsStatus = () => ({
   status: 'survivors' as const,

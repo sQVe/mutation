@@ -147,6 +147,31 @@ const baselineResults = (mutants: readonly Mutant[]) =>
     }),
   );
 
+const enclosingMatch = (
+  mutant: Mutant,
+  mapped: { startLine: number; endLine: number },
+  baseline: readonly Mutant[],
+  hunks: readonly DiffHunk[],
+) => {
+  const { start, end } = mutant.location;
+
+  if (
+    start.line === end.line ||
+    mapUnchangedSpanToBase(start.line, end.line, hunks) !== undefined
+  ) {
+    return undefined;
+  }
+
+  const candidates = baseline.filter(
+    ({ mutatorName, location }) =>
+      mutatorName === mutant.mutatorName &&
+      location.start.line === mapped.startLine &&
+      location.end.line === mapped.endLine,
+  );
+
+  return candidates.length === 1 ? candidates[0] : undefined;
+};
+
 const filterFileMutants = (
   path: string,
   mutants: readonly Mutant[],
@@ -167,7 +192,9 @@ const filterFileMutants = (
     }
 
     const key = mutantKey(mutant, mapped.startLine, mapped.endLine);
-    const previous = results.get(key);
+    const previous =
+      results.get(key) ??
+      enclosingMatch(mutant, mapped, baseline, context.hunksByFile.get(path) ?? []);
     const { start } = mutant.location;
     const position = `${path}:${start.line}:${start.column}`;
 
@@ -188,14 +215,27 @@ const filterFileMutants = (
   return { mutants: kept, preExisting };
 };
 
-const removeInvalidRemainder = (files: StrykerReport['files']) => {
+const removeInvalidRemainder = (
+  files: StrykerReport['files'],
+  context: BaselineComparisonContext,
+) => {
   const remainingValid = Object.values(files).some(({ mutants }) =>
     mutants.some((mutant) => mutant.status !== 'Ignored' && !isInvalidStatus(mutant)),
   );
 
   if (!remainingValid) {
     for (const [path, file] of Object.entries(files)) {
-      files[path] = { ...file, mutants: file.mutants.filter((mutant) => !isInvalidStatus(mutant)) };
+      const ranges = context.productionRangesByFile.get(path);
+
+      const mutants = file.mutants.filter((mutant) => {
+        if (!isInvalidStatus(mutant)) {
+          return true;
+        }
+
+        return ranges !== undefined && spanInBase(mutant, path, context) === undefined;
+      });
+
+      files[path] = { ...file, mutants };
     }
   }
 };
@@ -226,7 +266,7 @@ export const filterReportWithBaseline = (
   }
 
   if (excluded) {
-    removeInvalidRemainder(files);
+    removeInvalidRemainder(files, context);
   }
 
   return { report: { ...currentReport, files }, preExisting };

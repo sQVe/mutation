@@ -16,7 +16,7 @@ import { enabledIgnorers, unsupportedIgnorerError } from './mutationIgnorePolicy
 import { mutationIgnorer } from './mutationIgnorer.ts';
 import { buildMutationReport } from './mutationReport.ts';
 import type { MutationOutcome, StrykerReport } from './mutationReport.ts';
-import { runStrykerReport } from './mutationRun.ts';
+import { runStrykerReport, untestedMutants } from './mutationRun.ts';
 import type { InstrumentedMutants } from './mutationRun.ts';
 import {
   auditScope,
@@ -105,8 +105,8 @@ const withScopePaths = (report: StrykerReport, scopes: readonly FileScope[]): St
   return { ...report, files };
 };
 
-const isSelectedLine = ({ ranges }: FileScope, line: number): boolean =>
-  ranges === undefined || ranges.some(({ start, end }) => line >= start && line <= end);
+const isSelectedSpan = ({ ranges }: FileScope, first: number, last: number) =>
+  ranges === undefined || ranges.some(({ start, end }) => first >= start && last <= end);
 
 // Stryker's incremental file holds the mutants of earlier runs and adds the ones the current
 // mutate patterns exclude, so the report is cut back to the selected scopes.
@@ -122,7 +122,9 @@ const withScopeMutants = (report: StrykerReport, scopes: readonly FileScope[]): 
 
     files[scope.path] = {
       ...file,
-      mutants: file.mutants.filter(({ location }) => isSelectedLine(scope, location.start.line)),
+      mutants: file.mutants.filter(({ location }) =>
+        isSelectedSpan(scope, location.start.line, location.end.line),
+      ),
     };
   }
 
@@ -196,7 +198,15 @@ const runScopesFor = async (
     reportedPaths,
   );
 
-  return { stryker, unmutated: [...unmutated, ...unreported].toSorted() };
+  const ignored: StrykerReport['files'] = {};
+
+  for (const [path, found] of mutantsOf) {
+    if (found.length > 0 && found.every(({ status }) => status === 'Ignored')) {
+      ignored[path] = { mutants: untestedMutants(found) };
+    }
+  }
+
+  return { stryker, ignored, unmutated: [...unmutated, ...unreported].toSorted() };
 };
 
 const prioritizeProduction = async (
@@ -262,7 +272,8 @@ const compareWithBase = async (
       throw new Error(`Could not compare base mutants in ${baseline.unmutated.join(', ')}`);
     }
 
-    const result = filterReportWithBaseline(current, baseline.stryker, comparison.context);
+    const files = { ...baseline.ignored, ...baseline.stryker?.files };
+    const result = filterReportWithBaseline(current, { files }, comparison.context);
 
     for (const survivor of result.preExisting) {
       process.stderr.write(`Pre-existing survivor: ${survivor}\n`);

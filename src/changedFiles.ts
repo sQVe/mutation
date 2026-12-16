@@ -153,6 +153,7 @@ const affectedFiles = (options: Options, changes: string[], baseline: string, ba
   const affected = (directory: string, knownFiles: Set<string>, production: Set<string>) => {
     const tests = changedTestFiles([...knownFiles], isProduction, options.isIgnored);
     const changedTests = sameFolderTests ? tests.filter(isUnitTestFile) : tests;
+
     const inputs = setupChanged(directory, knownFiles, changes, options.vitestConfig)
       ? changedTests
       : changes;
@@ -328,7 +329,12 @@ const selectChanges = async <Result>(
     const context = {
       basePaths: affected,
       hunksByFile: diffHunks(diff),
-      productionRangesByFile: new Map(scopes.map(({ path, ranges }) => [path, ranges ?? []])),
+      productionRangesByFile: new Map(
+        scopes.map(({ path, ranges }) => [
+          path,
+          ranges ?? [{ start: 1, end: Number.MAX_SAFE_INTEGER }],
+        ]),
+      ),
     };
 
     return run({
