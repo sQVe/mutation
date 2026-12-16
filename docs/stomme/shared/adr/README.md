@@ -59,5 +59,5 @@ row.
 
 ## Retired
 
-| ADR | Title | Replacement | Last commit |
+| ADR | Title | Replaced by | Last commit |
 | --- | ----- | ----------- | ----------- |

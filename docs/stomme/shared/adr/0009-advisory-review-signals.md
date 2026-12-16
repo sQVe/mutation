@@ -92,8 +92,8 @@ step on its own.
 
 ### Mutate the whole repository on every change
 
-Rejected because the run takes too long to repeat, and it reports survivors in code that the change
-did not touch.
+Run Stryker across every source file on each change instead of only changed lines. Rejected because
+the run takes too long to repeat, and it reports survivors in untouched code.
 
 ### Survivors as a gate
 

@@ -12,7 +12,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: sQVe/stomme/.github/workflows/sync-update.yml@92a55dde87f7c1057bdc33e067176a195f65bf79 # v0.7.1
+    uses: sQVe/stomme/.github/workflows/sync-update.yml@5c948ea66077d2c1239ba73127a2b1bb26c5b986 # v0.9.0
     secrets:
       app-id: ${{ secrets.STOMME_APP_ID }}
       app-private-key: ${{ secrets.STOMME_APP_PRIVATE_KEY }}

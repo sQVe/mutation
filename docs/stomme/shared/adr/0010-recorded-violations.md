@@ -28,11 +28,11 @@ that names the entry. Only keyed problems match an entry.
 
 ### Stale entries
 
-On a valid installation, the check drops each problem that an entry matches. Each entry that matches
-no problem produces one `violation-stale` problem at `stomme.toml`, and its message names the
-entry's path, rule, and key. A fixed break therefore fails until its entry is removed. An entry for
-a rule the `stomme` CLI does not check, such as one a lint plugin owns or one not yet ported, is
-never stale, because no problem the CLI reports can match it.
+On a valid installation, the check drops each problem that an entry matches. Each unmatched entry
+produces a `violation-stale` problem at `stomme.toml` naming its `path`, `rule`, and `key`. A fixed
+break therefore fails until its entry is removed. An entry for a rule the CLI does not check (such
+as a plugin-owned or unenforced rule) is never stale, because the CLI reports no problem to match
+it.
 
 ### Growth against the target branch
 
@@ -43,17 +43,16 @@ empty, and `refs/remotes/origin/main` otherwise. The full ref keeps a tag named 
 replacing the fetched target. GitHub Actions sets `GITHUB_BASE_REF` in pull request runs. An empty
 value counts as unset, because GitHub sets it to an empty string on push and schedule runs.
 
-The check reads the file at the merge base of `HEAD` and the ref, the commit the change forked
-from. Entries that the target branch added or removed after that commit belong to other changes, so
-a branch behind the target, or a release tag checked after `main` moved on, compares only its own
-work.
+The check reads the file at the merge base of `HEAD` and the target ref, where the change forked.
+Entries added or removed on the target branch after that commit belong to other changes, so a
+branch behind the target or a release tag compares only its own work.
 
-This gate and `weakened-test` compare with one resolved target. If the ref does not resolve, or
-shares no commit with `HEAD`, `stomme check` reports one `weakened-test` problem that names the ref
-and tells the reader to fetch it, and this gate reports nothing more. A folder outside a repository,
-or a repository with no commit, has no target yet, so both gates report nothing. A `git` that cannot
-run fails the run with its cause. It never skips this gate. If the target branch
-has no `stomme.toml`, the project is adopting the rules and the gate reports nothing.
+This gate and `weakened-test` share one resolved target. If the ref does not resolve or shares no
+commit with `HEAD`, `stomme check` reports one `weakened-test` problem naming the ref and asking
+the reader to fetch it. A folder outside a repository, or a repository with no commits yet, has no
+target so both gates report nothing. A `git` failure fails the run with its cause and never skips
+this gate. If the target branch has no `stomme.toml`, the project is adopting the rules and the
+gate reports nothing.
 
 The check reads only the target `violations` array as `(path, rule, key)` strings. It ignores every
 other field and does not validate the target installation. Invalid TOML or an entry without three
@@ -88,12 +87,7 @@ wrapper to pass the base.
 
 ### Betterer's results file and ratchet
 
-Betterer stores test results in a committed `.betterer.results` file. Its documentation says the
-results file resembles a Jest snapshot, updates when a result improves, and fails when a result gets
-worse. The `--update` option force-updates it after a regression. In CI mode, Betterer fails when the
-results do not exactly match the file. Its source tracks missing, changed, new, and worse results.
-
-This was rejected because the results file stores generated issue locations and hashes for each
-issue. A keyed entry here is a hand-written identity for one known break across every shared rule.
-Betterer also compares with a file in the same change, while this decision compares with the target
-branch so a change cannot approve its own new break.
+Betterer stores test results in a committed `.betterer.results` file that tracks issue locations
+and hashes, failing CI when results regress. Rejected because keyed entries here provide a
+hand-written identity per known break across shared rules, and comparing against the target branch
+prevents a change from approving its own new break in the same commit.

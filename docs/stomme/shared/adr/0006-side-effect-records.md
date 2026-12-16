@@ -32,8 +32,7 @@ allows.
 - Tests replace only the effects a module uses, with fakes and a fake clock.
 - A long-running effect is a network call, a child process, or a wait loop. It accepts a
   cancellation signal that its owner sets.
-- Reading the environment is an effect that a module names. In Effect, a module names it with
-  `Config`, and the entry point provides `ConfigProvider`.
+- Reading the environment is an effect that a module names.
 
 ### Outside tools
 

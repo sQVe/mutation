@@ -129,11 +129,11 @@ importers:
         specifier: 1.6.0
         version: 1.6.0(@stryker-mutator/core@10.0.0(@types/node@24.13.3))(typescript@7.0.2)
       '@sqve/stomme':
-        specifier: 0.7.1
-        version: 0.7.1(redis@6.4.0)
+        specifier: 0.9.0
+        version: 0.9.0(redis@6.4.0)
       '@sqve/stomme-style':
-        specifier: 5.0.2
-        version: 5.0.2(eslint@10.13.0)(vite-plus@1.8.0(@types/node@24.13.3)(@vitest/ui@5.1.1)(typescript@7.0.2)(yaml@2.9.1))
+        specifier: 5.0.3
+        version: 5.0.3(eslint@10.13.0)(vite-plus@1.8.0(@types/node@24.13.3)(@vitest/ui@5.1.1)(typescript@7.0.2)(yaml@2.9.1))
       '@stryker-mutator/api':
         specifier: 10.0.0
         version: 10.0.0
@@ -993,15 +993,15 @@ packages:
     resolution: {integrity: sha512-tlqY9xq5ukxTUZBmoOp+m61cqwQD5pHJtFY3Mn8CA8ps6yghLH/Hw8UPdqg4OLmFW3IFlcXnQNmo/dh8HzXYIQ==}
     engines: {node: '>=18'}
 
-  '@sqve/stomme-style@5.0.2':
-    resolution: {integrity: sha512-90DqUlWuiCzOZNhhg1wX1WcMcjBbvV5llsmIa/0OCvwsIhUdcZX09qzcB5e65HpdY0oyOm05c9vMGTs40Qlklw==}
+  '@sqve/stomme-style@5.0.3':
+    resolution: {integrity: sha512-74f4ihmAbaX455/G/PVeI2kl38/NZc+KZeWk3CnQ9fcnr4Bwj8o+Q3yse3K6a/dzk4SCghPBMMlF4f39g5znSQ==}
     engines: {bun: '>=1.4.2', node: '>=24.21.0'}
     hasBin: true
     peerDependencies:
       vite-plus: 1.8.0
 
-  '@sqve/stomme@0.7.1':
-    resolution: {integrity: sha512-vwrtOMsx7mAv1dIZLrwYpOeXxgNWg56wC9E36FmjqFKJWdJAqrNQV9quxk2hn9Agu+pJpy22F47ZBhaEab5/qQ==}
+  '@sqve/stomme@0.9.0':
+    resolution: {integrity: sha512-QbVdx6rAe3c6MmjBPui/HupR2kBx6dEs02hWyKN3NQQUWdbkolGn3OtOJsdVdhXcYd8jIp/NGfjW2mHDgxHx1g==}
     engines: {bun: '>=1.4.2', node: '>=24.21.0'}
     hasBin: true
 
@@ -2376,6 +2376,10 @@ packages:
     resolution: {integrity: sha512-LgO3D9yZJjApUiuUfl9iFAwrtaX4+lok3wJIqttGoKCHlWUqHqbQpnxCf82L8FjgKsh4iGo78hqJwgL8F6To2A==}
     engines: {node: '>=14.0.0'}
 
+  toml-eslint-parser@1.0.3:
+    resolution: {integrity: sha512-A5F0cM6+mDleacLIEUkmfpkBbnHJFV1d2rprHU2MXNk7mlxHq2zGojA+SRvQD1RoMo9gqjZPWEaKG4v1BQ48lw==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
   totalist@3.0.1:
     resolution: {integrity: sha512-sf4i37nQ2LBx4m3wB74y+ubopq6W/dIzXg0FDGjsYnZHVa1Da8FH853wlL2gtUhg+xJXjfk3kUZS3BRoQeoQBQ==}
     engines: {node: '>=6'}
@@ -3335,16 +3339,16 @@ snapshots:
 
   '@sindresorhus/merge-streams@4.0.0': {}
 
-  '@sqve/stomme-style@5.0.2(eslint@10.13.0)(vite-plus@1.8.0(@types/node@24.13.3)(@vitest/ui@5.1.1)(typescript@7.0.2)(yaml@2.9.1))':
+  '@sqve/stomme-style@5.0.3(eslint@10.13.0)(vite-plus@1.8.0(@types/node@24.13.3)(@vitest/ui@5.1.1)(typescript@7.0.2)(yaml@2.9.1))':
     dependencies:
       '@oxlint/plugins': 1.94.0
       '@stylistic/eslint-plugin': 5.10.0(eslint@10.13.0)
-      smol-toml: 1.9.1
+      toml-eslint-parser: 1.0.3
       vite-plus: 1.8.0(@types/node@24.13.3)(@vitest/ui@5.1.1)(typescript@7.0.2)(yaml@2.9.1)
     transitivePeerDependencies:
       - eslint
 
-  '@sqve/stomme@0.7.1(redis@6.4.0)':
+  '@sqve/stomme@0.9.0(redis@6.4.0)':
     dependencies:
       '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.4.0)
       effect: 4.2.0
@@ -3352,6 +3356,7 @@ snapshots:
       mdast-util-gfm-table: 2.0.1
       micromark-extension-gfm-table: 2.1.2
       smol-toml: 1.9.1
+      toml-eslint-parser: 1.0.3
     transitivePeerDependencies:
       - bufferutil
       - redis
@@ -4642,6 +4647,10 @@ snapshots:
   tinypool@2.2.0: {}
 
   tinyrainbow@3.2.0: {}
+
+  toml-eslint-parser@1.0.3:
+    dependencies:
+      eslint-visitor-keys: 5.0.1
 
   totalist@3.0.1: {}
 

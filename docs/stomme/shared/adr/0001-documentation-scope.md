@@ -25,11 +25,11 @@ behavior.
   follow the decision.
 - Code and tests state behavior.
 - `docs/` holds only what no feature owns: the documentation index, the development guide, the
-  coding guide, and the ADRs. List other documents in `extra_docs` under `[exceptions]` in
-  `stomme.toml`. Use project-relative paths to existing files under `docs/` and outside
-  `docs/stomme/`, with no `..` path segments. These documents name checks, settings, or changes and
-  their reasons. Examples include a QA guide for agents or a record of local changes to vendored
-  code.
+  synced guides in `docs/stomme/`, and the ADRs. List any extra documents in `extra_docs` under
+  `[exceptions]` in `stomme.toml` using project-relative paths under `docs/` outside `docs/stomme/`,
+  with no `..` segments. `stomme check` validates each listed path. Extra documents cover checks,
+  settings, or local changes and their reasons, such as an agent QA guide or a record of changes to
+  vendored code.
 - The root README introduces the project and links to the rest. Topic details go in `docs/` and are
   linked from the documentation index.
 - A published package may keep a usage reference for its public interface in its README, because

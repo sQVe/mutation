@@ -1,8 +1,8 @@
 # Rules
 
 stomme generates this file from its rule registry. Paths are relative to the stomme repository
-root. `not ported` marks a rule whose checker has no TypeScript implementation yet, so it is not
-enforced. The Status column names what a partly enforced rule does not detect.
+root. `not enforced` marks a rule without an enforced checker. The Status column names what a
+partly enforced rule does not detect.
 
 | ID | Rule | Owner | Applies | `stomme.toml` fields | Checker | Fixtures | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ enforced. The Status column names what a partly enforced rule does not detect.
 | `module-imports` | Imports follow the module table: a module imports only the modules its row allows. | common | the project has a module table | `modules` | packages/style/src/imports/rules/moduleBoundaries.ts | packages/style/src/imports/rules/moduleBoundaries.test.ts | plugin-owned |
 | `module-listed` | A file in the source root belongs to a module unless it is a `.test.ts` or `.test.tsx` file or is under `fixtures/`. The source root is `src/` beside the nearest `package.json`. Without a manifest, it is the nearest `src/` ancestor. | common | the project has a module table | `modules` | packages/style/src/imports/rules/moduleBoundaries.ts | packages/style/src/imports/rules/moduleBoundaries.test.ts | plugin-owned |
 | `module-row-path` | Every path in a module row exists. | common | `stomme.toml` is valid | `modules` | packages/cli/src/moduleRowPath.ts | packages/cli/tests/fixtures/rules/module-row-path | enforced |
-| `module-table-order` | Module registries and their lists are sorted and free of duplicates. | typescript | the project has a module table | none | none | none | project-local |
+| `module-table-order` | Module rows and their lists are sorted as written and contain no duplicates. Compare public paths after normalization for duplicates. | typescript | the project has a module table | `modules` | packages/cli/src/moduleTableOrder.ts | packages/cli/tests/fixtures/rules/module-table-order | enforced |
 | `module-private-file` | Other modules use a closed folder module through its entry or public files only. | common | the project has a module table | `modules` | packages/style/src/imports/rules/moduleBoundaries.ts | packages/style/src/imports/rules/moduleBoundaries.test.ts | plugin-owned |
 | `composition-root-import` | When production wiring lives in a separate composition root, the entry point may load it. Other capability modules do not import it. | typescript | the project has a composition root | none | none | none | project-local |
 | `extension-isolation` | An extension does not import another extension. | typescript | the project has extensions | none | none | none | project-local |
@@ -54,13 +54,13 @@ enforced. The Status column names what a partly enforced rule does not detect.
 | `effect-diagnostics` | The check type-checks each Effect package with `effect-tsgo`, so its errors, warnings, and suggestions fail it. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
 | `effect-pure-code` | Domain calculations return plain values and run without an Effect runtime. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
 | `effect-signature` | An exported function that returns an `Effect` writes out its full type, and a function whose body is a generator uses `Effect.fn`. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
-| `effect-run-edge` | Only an entry point or a test runs an `Effect`. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
+| `effect-run-edge` | Only an entry point or an individual test runs an `Effect`. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
 | `effect-tagged-error` | A failure a caller branches on is its own `Schema.TaggedError` class. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
 | `effect-defect` | A bug is a defect, never in the error channel. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
-| `effect-schema-boundary` | Untrusted data is parsed once with Effect Schema where it enters. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
+| `effect-schema-boundary` | Untrusted data is parsed once at entry with Effect Schema or a checked binary frame decoder with a tagged error. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
 | `effect-service` | A side effect reaches code as a service that the code yields. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
 | `effect-provide-entry` | The entry point provides the layers, once, unless a layer that requires `effect` replaces this rule in the `ui` and `app` roles. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
-| `effect-test-run` | A test that runs an `Effect` uses `it.effect` from `@effect/vitest` and provides its layers itself. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
+| `effect-test-run` | A test that runs an `Effect` uses `it.effect` from `@effect/vitest` and provides or builds its own layers. | layer `effect` | a package that imports `effect` or an `effect/*` module | none | none | none | guidance only |
 | `effect-ui-role` | `effect/ui` modules are imported only in the `ui`, `kit`, and `app` roles. | layer `effect-ui` | a package that imports an `effect/ui` module | none | none | none | guidance only |
 | `effect-ui-component-file` | A file that mainly exports one component is named after it in PascalCase and uses `.ts`. | layer `effect-ui` | a package that imports an `effect/ui` module | none | none | none | guidance only |
 | `effect-ui-message-name` | Messages, events, commands, and mounts follow Effect UI's naming doc. | layer `effect-ui` | a package that imports an `effect/ui` module | none | none | none | guidance only |
@@ -68,8 +68,8 @@ enforced. The Status column names what a partly enforced rule does not detect.
 | `effect-ui-provide` | In the `ui` and `app` roles, a component provides its domain layers in its own file. | layer `effect-ui` | a package that imports an `effect/ui` module | none | none | none | guidance only |
 | `effect-ui-test` | Component tests use Effect UI's `Story`, `Scene`, or `Play`. | layer `effect-ui` | a package that imports an `effect/ui` module | none | none | none | guidance only |
 | `react-jsx-extension` | Only a file that contains JSX uses `.tsx`. | layer `react` | always | none | none | none | guidance only |
-| `react-component-file` | A file that mainly exports one component is named after it in PascalCase. | layer `react` | always | none | not ported | packages/cli/tests/fixtures/rules/react-component-file | not enforced |
-| `react-test-placement` | A `.tsx` unit test sits beside its owner as `<owner>.test.tsx` or `<owner><Behavior>.test.tsx`. | layer `react` | always | none | not ported | packages/cli/tests/fixtures/rules/react-test-placement | not enforced |
+| `react-component-file` | A file that mainly exports one component is named after it in PascalCase. | layer `react` | always | none | none | packages/cli/tests/fixtures/rules/react-component-file | not enforced |
+| `react-test-placement` | A `.tsx` unit test sits beside its owner as `<owner>.test.tsx` or `<owner><Behavior>.test.tsx`. | layer `react` | always | none | none | packages/cli/tests/fixtures/rules/react-test-placement | not enforced |
 | `pi-discovered-path` | `package.json` declares every path Pi discovers, and renaming code keeps those paths. | layer `pi` | always | none | none | none | guidance only |
 | `pi-registered-name` | Renaming code keeps every name registered with Pi. | layer `pi` | always | none | none | none | guidance only |
 | `herdr-mod-bundle` | Each mod builds into one `main.js` bundle; imports of Herdr's own modules stay imports. | layer `herdr` | always | none | none | none | guidance only |
