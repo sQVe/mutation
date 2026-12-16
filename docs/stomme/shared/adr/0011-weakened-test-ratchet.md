@@ -19,25 +19,20 @@ a baseline outside the change, so the change cannot approve its own weakening.
 `stomme check` reports one rule, `weakened-test`, for a change that adds a test skip, adds a lint or
 type-check suppression, or deletes a test case against the target branch.
 
-The check compares the working tree with the merge base of `HEAD` and the resolved target ref, as
-[ADR 0010](./0010-recorded-violations.md) does for recorded violations. A test that the target
-gained after the change forked is not the change's to delete. The implicit remote-tracking ref
-stays strict, so a tag cannot stand in for the fetched branch. An explicit `--base` accepts any
-revision expression. A missing target ref fails the check, because a skipped gate would let a change
-pass unreviewed.
+The check compares the working tree against the merge base of `HEAD` and the target ref, using the
+same target resolution as [ADR 0010](./0010-recorded-violations.md). A missing target ref fails the
+check so the gate never skips silently. A repository with no commits yet reports nothing; CI always
+has a commit, so the gate runs there.
 
 The check identifies a test case by its file and its name. A rename therefore counts as a deleted
 case, while a move to another file does not. A deleted case is reported at its line in the merge
 base.
 
-Detection is bounded text matching on the added lines of the change and on the declarations in both
-trees. It is not a parser for each test framework.
+Detection uses bounded text matching on added lines and test declarations in both trees, not a
+framework-specific parser.
 
-A repository with no commit reports nothing. A fresh project has no target branch yet, and a CI
-checkout always has a commit, so the gate still runs where it can compare.
-
-The problems carry no key. `[[violations]]` entries need a key, so a weakened test cannot be
-recorded as current debt. The change must fix it.
+The problems carry no key. `[[violations]]` entries require a key, so weakened tests cannot be
+recorded as existing debt and must be fixed in the change.
 
 A test case deleted together with the behavior it covered is a valid change. The approval for it
 lives outside the commit: the pull request label `stomme:deleted-tests`. The check reads the labels
@@ -68,38 +63,31 @@ change reruns the check.
 
 ## Alternatives considered
 
-### One rule per language
-
-A separate rule for each language would let a project configure languages independently. This was
-rejected because the three forms share one policy and one "cannot compare" outcome. Splitting the
-rule would let a project weaken one language while another stays enforced.
-
 ### Keyed `[[violations]]` exceptions
 
-A key on each problem would let a project record an accepted skip, suppression, or deletion. This
-was rejected because the recorded list exists for old debt that a project cannot fix yet. A new skip
-or a deleted test is a choice in the current change, and a key would let the change approve it.
+Add a key on each problem so projects can record an accepted skip, suppression, or deletion.
+Rejected because the recorded list exists for existing debt, whereas a new skip or deleted test is
+a choice in the current change.
 
 ### A committed baseline snapshot
 
-A snapshot file in the repository could list the current skips and cases. This was rejected because
-the change can edit the snapshot in the same commit as the code it hides. Comparing with the target
-branch removes that self-approval.
+Store current skips and test cases in a committed snapshot file. Rejected because a change can edit
+the snapshot in the same commit as the code it hides.
 
 ### An approving review instead of a label
 
-A review that approves the pull request would prove that a second person agreed. This was rejected
-because GitHub forbids approving your own pull request, so a solo owner could never approve a
-deletion. Reading the review state also needs an API call and a token.
+Require an approving pull request review to allow deleted test cases. Rejected because GitHub
+forbids approving your own pull request, blocking solo owners, and reading reviews needs an API
+call and token.
 
 ### An approval in a workflow input or environment variable
 
-A variable could tell the check to accept deleted cases. This was rejected because the variable
-lives in the committed workflow, so the change could approve itself. A `workflow_dispatch` input
-does not run on pull requests.
+Pass an environment variable in the workflow to allow deleted test cases. Rejected because the
+change can edit the workflow to approve itself, and `workflow_dispatch` inputs do not run on pull
+requests.
 
 ### A parser per test framework
 
-A parser for each TypeScript test framework could name cases more precisely. This was rejected
-because it adds a dependency and a new parser for every framework. The supported text forms cover
-the common declarations. The guide names the forms that the check misses.
+Parse every test framework with a dedicated AST parser. Rejected because it adds dependencies and a
+parser per framework, while bounded text matching covers common declarations and the guide lists
+the gaps.

@@ -21,52 +21,44 @@ the whole project.
 
 ## Decision
 
-The `effect` layer replaces the default mechanisms of ADRs 0005 and 0006 with Effect, in every
-package that imports `effect` or an `effect/*` module. The `effect` layer's guide lists its rules.
+The `effect` layer replaces the default mechanisms of ADRs 0005 and 0006 with Effect in every
+package that imports `effect` or `effect/*`. The `effect` layer's guide states the detailed rules;
+this ADR records the architectural choices behind them.
 
 ### Where Effect applies
 
-A function that does I/O, or that fails in a way its caller handles, returns an `Effect`. Its full
-type shows its typed failures and required services. A function whose body is a
-generator is defined with `Effect.fn`, so each call gets a named span and stack frame. Domain
-calculations stay plain functions, so most rules are tested without Effect. Only an entry point and
-tests run an `Effect`.
-
-The `effect` package ships docs for agents, and the guide points to them. Where they differ from
-the guide, the guide wins.
+Functions that perform I/O or return failures a caller branches on return an `Effect` with explicit
+success, error, and service types. Generator functions use `Effect.fn` so each call carries a named
+span and stack frame. Domain calculations remain plain functions so core logic stays testable
+without an Effect runtime. Only entry points and individual tests run an `Effect`.
 
 ### Errors
 
-A failure that a caller branches on is a `Schema.TaggedError` class in the error channel. A schema
-error can be encoded where it crosses a boundary, such as an HTTP API or an RPC, and it is the form
-Effect's own docs use. A failed platform operation stays the platform's error, because its message
-already names the operation and the path. Wrap it only when a caller branches on the wrapped
-condition.
-A bug is a defect, outside the error channel, so a caller never handles a bug as an outcome. Effect
-Schema parses untrusted data once, where it enters.
+Typed caller-handled failures use `Schema.TaggedError` so errors can cross serialization boundaries
+such as HTTP APIs or RPCs without a second schema. Platform errors stay unwrapped unless a caller
+branches on a specific wrapped condition. Bugs fail as defects outside the error channel. Untrusted
+inputs are parsed once at entry with Effect Schema (or a checked binary frame decoder that reports
+tagged errors).
 
 ### Services
 
-A service is yielded where code uses it, so the services type lists a function's required services.
-The entry point provides the layers once. In the `ui` and `app` roles, a layer
-that requires `effect` may replace this rule, because a UI component can own a service's lifetime.
+Code yields each side-effect service where it is used so function signatures expose required
+services. Entry points provide layers once, except in `ui` and `app` roles where a dependent layer
+may let components own domain service lifetimes.
 
 ### Tests
 
-A test runs an `Effect` with `it.effect` from `@effect/vitest`, which gives each test its own scope,
-a test clock, and schema-based property tests. Each test provides its own layers, so no service
-state carries from one test to the next. File tests use the real platform layer and follow the file
-rules in [ADR 0007](./0007-test-placement-and-fakes.md). A test fakes one service operation only for
-an outcome the real boundary cannot produce. The shared `vitest` preset treats `it.effect` as a test
-and bans its focused and skipped forms.
+Tests run Effects through `@effect/vitest` (`it.effect`), giving each test its own scope, test
+clock, and schema-based property testing. Each test provides or builds its own layers inside its
+scope so state never leaks between tests. File tests use the real platform layer per
+[ADR 0007](./0007-test-placement-and-fakes.md), faking only operations the real boundary cannot
+produce.
 
 ### Diagnostics
 
-The project's check type-checks each Effect package with `effect-tsgo` from `@effect/tsgo`. Its
-diagnostics catch mistakes the types accept, such as an `Effect` that is created but never run, or
-a signature that leaves out an error or a service. Its errors, warnings, and suggestions all fail
-the check, so the code follows the forms that Effect recommends. The layer's starter runs
-`effect-tsgo` in place of `tsc`, so a project configures nothing and type-checks once.
+Effect packages typecheck with `effect-tsgo` (`@effect/tsgo`) with errors, warnings, and
+suggestions failing the check. This catches Effect-specific mistakes that plain `tsc` accepts, such
+as unexecuted Effects or incomplete signatures.
 
 ## Consequences
 
@@ -94,8 +86,9 @@ hand-written record around it, and the services type would no longer list a func
 
 ### `Data.TaggedError` for every failure
 
-Rejected because its errors cannot be encoded, so an error that later crosses a boundary would
-need a second schema.
+Define typed errors with `Data.TaggedError` instead of `Schema.TaggedError`. Rejected because
+`Data.TaggedError` instances cannot be encoded, so any error crossing a boundary later needs a
+second schema.
 
 ### An error class around every platform error
 
