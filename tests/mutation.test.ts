@@ -100,7 +100,7 @@ const runCommand = (repository: string, args: string[]) => {
   // SAFETY: the command prints one MutationOutcome as JSON on stdout.
   const report = JSON.parse(result.stdout) as MutationOutcome;
 
-  return { status: result.status, report };
+  return { status: result.status, report, stderr: result.stderr };
 };
 
 const survivorLines = ({ survivors }: MutationOutcome) =>
@@ -248,6 +248,114 @@ it(
     expect(status).toBe(0);
     expect(report.status).toBe('pass');
     expect(report.totals.killed).toBe(1);
+  },
+  strykerTimeout,
+);
+
+it(
+  'reports only the lost kill after a grouped sibling test edit',
+  async () => {
+    const repository = await trackedProject('math.ts', groupedTest('toBe(-2)'));
+
+    commitAll(repository);
+    await writeFile(join(repository, 'src/math.test.ts'), groupedTest('toBeTypeOf("number")'));
+    commitAll(repository);
+
+    const { status, report, stderr } = runCommand(repository, ['changed', 'HEAD~1']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator true']);
+    expect(report.totals).toMatchObject({ mutants: 1, survived: 1 });
+    expect(stderr).toContain('Pre-existing survivor: src/math.ts:1:53 ArithmeticOperator');
+    expect(git(repository, 'status', '--porcelain').stdout).toBe('');
+  },
+  strykerTimeout,
+);
+
+it(
+  'passes an equivalent assertion with an old survivor',
+  async () => {
+    const repository = await trackedProject('math.ts', groupedTest('toBe(-2)'));
+
+    commitAll(repository);
+    await writeFile(join(repository, 'src/math.test.ts'), groupedTest('toEqual(-2)'));
+
+    const { status, report, stderr } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(report.status).toBe('pass');
+    expect(report.survivors).toEqual([]);
+    expect(report.totals).toMatchObject({ mutants: 1, killed: 1 });
+    expect(stderr).toContain('Pre-existing survivor: src/math.ts:1:53 ArithmeticOperator');
+  },
+  strykerTimeout,
+);
+
+it(
+  'runs the original Bun test when the only sibling test was deleted',
+  async () => {
+    const repository = await createProject(
+      { ...baseConfig, ...runnerConfig.bun },
+      { 'src/math.ts': sources, 'src/math.test.ts': sameFolderTest('bun') },
+    );
+
+    commitAll(repository);
+    git(repository, 'rm', 'src/math.test.ts');
+
+    const before = git(repository, 'status', '--porcelain').stdout;
+
+    const { status, report, stderr } = runCommand(repository, [
+      '--same-folder-tests',
+      'changed',
+      'HEAD',
+    ]);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator false']);
+    expect(stderr).toContain('Pre-existing survivor: src/math.ts:1:53 ArithmeticOperator');
+    expect(git(repository, 'status', '--porcelain').stdout).toBe(before);
+    expect(existsSync(join(repository, 'src/math.test.ts'))).toBe(false);
+  },
+  strykerTimeout,
+);
+
+it(
+  'reports a lost kill after removing the last Vitest test',
+  async () => {
+    const repository = await trackedProject('math.ts', groupedTest('toBe(-2)'));
+
+    commitAll(repository);
+    git(repository, 'rm', 'src/math.test.ts');
+
+    const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator false']);
+    expect(existsSync(join(repository, 'src/math.test.ts'))).toBe(false);
+  },
+  strykerTimeout,
+);
+
+it(
+  'passes stronger sibling assertions',
+  async () => {
+    const repository = await trackedProject('math.ts', groupedTest('toBeTypeOf("number")'));
+
+    commitAll(repository);
+    const stronger = groupedTest('toBe(-2)').replace('add(1, 2);', 'expect(add(1, 2)).toBe(3);');
+
+    await writeFile(join(repository, 'src/math.test.ts'), stronger);
+
+    const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(report.status).toBe('pass');
+    expect(report.totals.killed).toBe(2);
   },
   strykerTimeout,
 );

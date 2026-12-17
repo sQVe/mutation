@@ -186,7 +186,8 @@ const originalText = (source: string, { start, end }: MutantLocation) => {
   return [first, ...middle, last].join('\n');
 };
 
-const isSurvivor = ({ status }: Mutant) => status === 'Survived' || status === 'NoCoverage';
+export const isSurvivor = ({ status }: Mutant): boolean =>
+  status === 'Survived' || status === 'NoCoverage';
 
 const testCountOf = (report: StrykerReport | undefined) =>
   Object.values(report?.testFiles ?? {}).reduce((sum, { tests }) => sum + tests.length, 0);

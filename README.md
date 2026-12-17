@@ -64,6 +64,29 @@ removes it after the run. Folders that tests create in `os.tmpdir()` go there, s
 even when Stryker kills a test that hangs. If the command cannot remove the folder, it names the
 folder on stderr and still writes the report.
 
+## Changes to sibling tests
+
+When no production file changed, `mutation changed <base>` compares changes to `*.test.ts` and
+`*.test.tsx` files against a single base commit. For example, an edit to `src/math.test.ts` selects
+the whole of `src/math.ts` or `src/math.tsx`. Exactly one must exist and match the production globs.
+The command warns on stderr when it cannot select a sibling. If it selects none, it reports
+`nothing` and exits 0.
+
+The comparison covers only these siblings. It does not follow imports to other modules. Changes to
+helpers, snapshots or configuration alone do not trigger it. A production change, even a deletion,
+keeps the normal changed-line behavior. Explicit Git ranges also keep that behavior.
+
+The command applies the cap once, runs the configured suite, and checks current survivors against
+the same production files with the old tests. It substitutes the changed tests inside Stryker's
+sandbox using Git blobs. Both runs use the current dependencies, helpers and configuration with
+incremental results off. The comparison needs automatic test discovery and refuses `inPlace`,
+`buildCommand` and explicit `testFiles` settings.
+
+Only a mutant killed at the base that now survives or loses coverage enters the survivor report. The
+command lists pre-existing survivors on stderr and excludes them from JSON totals. A mutant ignored
+at the base has no prior kill and stays out. A missing, invalid or timed-out base result for a
+current survivor makes the comparison fail.
+
 ## Defaults
 
 The command applies these defaults to your config. It always adds the ignorer and its plugin, even

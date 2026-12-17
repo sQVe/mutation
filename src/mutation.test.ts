@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -92,6 +92,86 @@ const editMath = (root: string) =>
   );
 
 describe('mutate in changed mode', () => {
+  it('refuses preselected test files before either comparison run', async () => {
+    const project = await strykerProjectWith({}, undefined, { testFiles: ['src/*.test.ts'] });
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('testFiles');
+    expect(await project.calls()).toEqual([]);
+  });
+
+  it('refuses in-place comparisons without touching the test', async () => {
+    const project = await strykerProjectWith({}, undefined, { inPlace: true });
+    const path = 'src/math.test.ts';
+
+    await project.write({ [path]: 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('inPlace');
+    expect(await project.calls()).toEqual([]);
+    expect(await readFile(join(project.root, path), 'utf8')).toBe('changed');
+  });
+
+  it('preserves a configured build command by refusing test comparisons', async () => {
+    const project = await strykerProjectWith({}, undefined, { buildCommand: 'tsc' });
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('buildCommand');
+    expect(await project.calls()).toEqual([]);
+  });
+
+  it('charges the cap once and avoids incremental reuse on both sides', async () => {
+    const path = 'src/math.ts';
+
+    const project = await strykerProjectWith({}, [
+      { report: reportOf({ [path]: [mutantAt(3)] }) },
+      { report: reportOf({ [path]: [mutantAt(3, 'Killed')] }) },
+    ]);
+
+    await project.write({ 'src/math.test.ts': 'changed', 'src/math.test.tsx': 'new' });
+    const capped = await mutate(changed({ maxMutants: 1 }), project.root);
+
+    expect(capped.exitCode).toBe(1);
+    expect(capped.report.unmutated).toEqual([path]);
+    expect(await project.calls()).toEqual([]);
+
+    const result = await mutate(changed({ maxMutants: 4 }), project.root);
+    const calls = await project.calls();
+
+    expect(result.report.status).toBe('survivors');
+    expect(calls.map(({ config }) => config.mutate)).toEqual([[path], [path]]);
+    expect(calls.map(({ config }) => config['incremental'])).toEqual([false, false]);
+  });
+
+  it('keeps production lines scoped when a test changes too', async () => {
+    const project = await strykerProjectWith();
+
+    await editMath(project.root);
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await mutate(changed(), project.root);
+
+    const calls = await project.calls();
+
+    expect(calls.map(({ config }) => config.mutate)).toEqual([['src/math.ts:4-6']]);
+    expect(calls[0]?.config['incremental']).toBe(true);
+  });
+
+  it('skips comparison if the production edit only removes lines', async () => {
+    const project = await strykerProjectWith();
+
+    await project.write({
+      'src/math.ts': math.split('\n')[0] + '\n',
+      'src/math.test.ts': 'changed',
+    });
+
+    const { report } = await mutate(changed(), project.root);
+
+    expect(report.status).toBe('nothing');
+    expect(await project.calls()).toEqual([]);
+  });
+
   it('runs no Stryker and reports nothing when nothing changed', async () => {
     const project = await strykerProjectWith();
 
@@ -160,7 +240,7 @@ describe('mutate in changed mode', () => {
     const project = await strykerProjectWith();
 
     await project.write({
-      'src/math.test.ts': 'export const changed = 1;\n',
+      'src/other.test.ts': 'export const changed = 1;\n',
       'src/generated/output.ts': label,
       'README.md': 'changed\n',
       'lib/other.ts': label,

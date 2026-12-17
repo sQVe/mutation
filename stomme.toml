@@ -31,6 +31,7 @@ imports = [
   "mutationReport",
   "mutationRun",
   "mutationScope",
+  "siblingTests",
 ]
 
 [modules.mutationCli]
@@ -61,7 +62,7 @@ imports = ["survivorReport"]
 [modules.mutationRun]
 path = "src/mutationRun.ts"
 public = []
-imports = ["errorMessage", "mutationConfig", "mutationReport", "mutationScope"]
+imports = ["errorMessage", "mutationConfig", "mutationReport", "mutationScope", "siblingTests"]
 
 [modules.mutationScope]
 path = "src/mutationScope.ts"
@@ -72,6 +73,11 @@ imports = []
 path = "src/reportCommand.ts"
 public = []
 imports = ["errorMessage", "mutationCli", "survivorReport", "survivorReportOutput"]
+
+[modules.siblingTests]
+path = "src/siblingTests.ts"
+public = []
+imports = ["mutationReport", "mutationScope"]
 
 [modules.survivorReport]
 path = "src/survivorReport.ts"
