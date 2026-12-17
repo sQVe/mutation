@@ -306,10 +306,13 @@ export const groupByFolder = (scopes: readonly FileScope[]): Map<string, FileSco
   return groups;
 };
 
+export const isUnitTestFile = (entry: string): boolean =>
+  entry.endsWith('.test.ts') || entry.endsWith('.test.tsx');
+
 // The unit tests of a folder are the test files directly in it, never those of another folder.
 export const unitTestFiles = (folder: string, entries: readonly string[]): string[] =>
   entries
-    .filter((entry) => entry.endsWith('.test.ts') || entry.endsWith('.test.tsx'))
+    .filter(isUnitTestFile)
     .toSorted()
     .map((entry) => posix.join(folder, entry));
 

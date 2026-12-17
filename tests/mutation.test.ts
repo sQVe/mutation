@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -90,17 +91,17 @@ const commitAll = (repository: string) => {
 // The test process runs under Vitest, but the command starts without that marker, as in a shell.
 const { VITEST: _marker, ...withoutVitestMarker } = process.env;
 
-const runCommand = (repository: string, args: string[]) => {
+const runCommand = (repository: string, args: string[], environment = withoutVitestMarker) => {
   const result = spawnSync(process.execPath, [command, ...args], {
     cwd: repository,
     encoding: 'utf8',
-    env: withoutVitestMarker,
+    env: environment,
   });
 
   // SAFETY: the command prints one MutationOutcome as JSON on stdout.
   const report = JSON.parse(result.stdout) as MutationOutcome;
 
-  return { status: result.status, report };
+  return { status: result.status, report, stderr: result.stderr };
 };
 
 const survivorLines = ({ survivors }: MutationOutcome) =>
@@ -224,6 +225,322 @@ const trackedProject = (name: string, testSource = importingTest(name), extraCon
       'src/math.test.ts': testSource,
     },
   );
+
+const groupedTest = (assertion: string) => `import { describe, expect, it } from 'vitest';
+import { add, negate } from './math.ts';
+
+describe('math', () => {
+  it('adds', () => { add(1, 2); });
+  it('negates', () => expect(negate(2)).${assertion});
+});
+`;
+
+it(
+  'runs grouped Vitest assertions against a production change',
+  async () => {
+    const repository = await trackedProject('math.ts', groupedTest('toBe(-2)'));
+
+    commitAll(repository);
+    await writeFile(join(repository, 'src/math.ts'), sources.replace('-value', '0 - value'));
+
+    const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(report.status).toBe('pass');
+    expect(report.totals.killed).toBe(1);
+  },
+  strykerTimeout,
+);
+
+it(
+  'reports only the lost kill after a grouped sibling test edit',
+  async () => {
+    const repository = await trackedProject('math.ts', groupedTest('toBe(-2)'));
+
+    commitAll(repository);
+    await writeFile(join(repository, 'src/math.test.ts'), groupedTest('toBeTypeOf("number")'));
+    commitAll(repository);
+
+    const temporary = await mkdtemp(join(tmpdir(), "mutation user's folder "));
+    onTestFinished(() => rm(temporary, { recursive: true, force: true }));
+
+    const { status, report, stderr } = runCommand(repository, ['changed', 'HEAD~1'], {
+      ...withoutVitestMarker,
+      TMPDIR: temporary,
+      TEMP: temporary,
+      TMP: temporary,
+    });
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator true']);
+    expect(report.totals).toMatchObject({ mutants: 1, survived: 1 });
+    expect(stderr).toContain('Pre-existing survivor: src/math.ts:1:53 ArithmeticOperator');
+    expect(git(repository, 'status', '--porcelain').stdout).toBe('');
+  },
+  strykerTimeout,
+);
+
+it(
+  'passes an equivalent assertion with an old survivor',
+  async () => {
+    const repository = await trackedProject('math.ts', groupedTest('toBe(-2)'));
+
+    commitAll(repository);
+    await writeFile(join(repository, 'src/math.test.ts'), groupedTest('toEqual(-2)'));
+
+    const { status, report, stderr } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(report.status).toBe('pass');
+    expect(report.survivors).toEqual([]);
+    expect(report.totals).toMatchObject({ mutants: 1, killed: 1 });
+    expect(stderr).toContain('Pre-existing survivor: src/math.ts:1:53 ArithmeticOperator');
+  },
+  strykerTimeout,
+);
+
+it(
+  'runs the original Bun test when the only sibling test was deleted',
+  async () => {
+    const repository = await createProject(
+      { ...baseConfig, ...runnerConfig.bun },
+      { 'src/math.ts': sources, 'src/math.test.ts': sameFolderTest('bun') },
+    );
+
+    commitAll(repository);
+    git(repository, 'rm', 'src/math.test.ts');
+
+    const before = git(repository, 'status', '--porcelain').stdout;
+
+    const { status, report, stderr } = runCommand(repository, [
+      '--same-folder-tests',
+      'changed',
+      'HEAD',
+    ]);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator false']);
+    expect(stderr).toContain('Pre-existing survivor: src/math.ts:1:53 ArithmeticOperator');
+    expect(git(repository, 'status', '--porcelain').stdout).toBe(before);
+    expect(existsSync(join(repository, 'src/math.test.ts'))).toBe(false);
+  },
+  strykerTimeout,
+);
+
+it(
+  'checks a deleted sole Bun test with automatic discovery',
+  async () => {
+    const repository = await createProject(
+      { ...baseConfig, ...runnerConfig.bun },
+      { 'src/math.ts': sources, 'src/math.test.ts': sameFolderTest('bun') },
+    );
+
+    commitAll(repository);
+    git(repository, 'rm', 'src/math.test.ts');
+    const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator false']);
+    expect(existsSync(join(repository, 'src/math.test.ts'))).toBe(false);
+  },
+  strykerTimeout,
+);
+
+it(
+  'checks the first Bun test under a configured test root',
+  async () => {
+    const repository = await createProject(
+      { ...baseConfig, ...runnerConfig.bun },
+      { 'src/math.ts': sources, 'bunfig.toml': '[test]\nroot = "src"\n' },
+    );
+
+    commitAll(repository);
+    await writeFiles(repository, { 'src/math.test.ts': sameFolderTest('bun') });
+
+    const { status, report, stderr } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(report.status).toBe('pass');
+    expect(report.survivors).toEqual([]);
+    expect(stderr).toContain('Pre-existing survivor: src/math.ts:1:53 ArithmeticOperator');
+    expect(existsSync(join(repository, 'src/math.test.ts'))).toBe(true);
+  },
+  strykerTimeout,
+);
+
+it(
+  'checks a deleted Bun test replaced by a directory under the test root',
+  async () => {
+    const repository = await createProject(
+      { ...baseConfig, ...runnerConfig.bun },
+      {
+        'src/math.ts': sources,
+        'src/math.test.ts': sameFolderTest('bun'),
+        'bunfig.toml': '[test]\nroot = "src"\n',
+      },
+    );
+
+    commitAll(repository);
+    git(repository, 'rm', 'src/math.test.ts');
+    await writeFiles(repository, { 'src/math.test.ts/README.md': 'retained' });
+    const before = git(repository, 'status', '--porcelain').stdout;
+
+    const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator false']);
+    expect(git(repository, 'status', '--porcelain').stdout).toBe(before);
+    expect(existsSync(join(repository, 'src/math.test.ts/README.md'))).toBe(true);
+    expect(await readFile(join(repository, 'src/math.test.ts/README.md'), 'utf8')).toBe('retained');
+  },
+  strykerTimeout,
+);
+
+it(
+  'excludes nested Bun tests under a deleted sibling in folder mode',
+  async () => {
+    const repository = await createProject(
+      { ...baseConfig, ...runnerConfig.bun },
+      { 'src/math.ts': sources, 'src/math.test.ts': sameFolderTest('bun') },
+    );
+
+    commitAll(repository);
+    git(repository, 'rm', 'src/math.test.ts');
+    const nested = sameFolderTest('bun').replace('./math.ts', '../math.ts');
+    await writeFiles(repository, { 'src/math.test.ts/nested.test.ts': nested });
+
+    const { status, report } = runCommand(repository, ['--same-folder-tests', 'changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator false']);
+  },
+  strykerTimeout,
+);
+
+it(
+  'removes nested tests from the baseline when restoring a deleted file',
+  async () => {
+    const repository = await createProject(
+      { ...baseConfig, ...runnerConfig.bun },
+      { 'src/math.ts': sources, 'src/math.test.ts': sameFolderTest('bun') },
+    );
+
+    commitAll(repository);
+    git(repository, 'rm', 'src/math.test.ts');
+
+    const nested =
+      "import {it, expect} from 'bun:test'; it('stays in place', () => expect(import.meta.dir.endsWith('math.test.ts')).toBe(true));";
+
+    await writeFiles(repository, { 'src/math.test.ts/nested.test.ts': nested });
+    const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator false']);
+
+    expect(await readFile(join(repository, 'src/math.test.ts/nested.test.ts'), 'utf8')).toBe(
+      nested,
+    );
+  },
+  strykerTimeout,
+);
+
+it(
+  'keeps other folders active after deleting a sibling with automatic discovery',
+  async () => {
+    const guard =
+      "import {it,expect} from 'bun:test'; import {add} from '../math.ts'; it('adds', () => expect(add(2,3)).toBe(5));";
+
+    const repository = await createProject(
+      { ...baseConfig, ...runnerConfig.bun },
+      {
+        'src/math.ts': sources,
+        'src/math.test.ts': sameFolderTest('bun'),
+        'src/other/guard.test.ts': guard,
+      },
+    );
+
+    commitAll(repository);
+    git(repository, 'rm', 'src/math.test.ts');
+    const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(report.totals).toMatchObject({ mutants: 2, killed: 1, noCoverage: 1 });
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator false']);
+  },
+  strykerTimeout,
+);
+
+it(
+  'preserves staged and unstaged tests when the old suite fails',
+  async () => {
+    const repository = await trackedProject('math.ts', groupedTest('toBe(999)'));
+    const path = 'src/math.test.ts';
+    const staged = groupedTest('toBe(-2)');
+    const unstaged = groupedTest('toBeTypeOf("number")');
+
+    commitAll(repository);
+    await writeFiles(repository, { [path]: staged });
+    git(repository, 'add', path);
+    await writeFiles(repository, { [path]: unstaged });
+
+    const { status, report, stderr } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(status).toBe(1);
+    expect(report.status).toBe('error');
+    expect(stderr).toContain('999');
+    expect(git(repository, 'show', ':' + path).stdout).toBe(staged);
+    expect(await readFile(join(repository, path), 'utf8')).toBe(unstaged);
+  },
+  strykerTimeout,
+);
+
+it(
+  'reports a lost kill after removing the last Vitest test',
+  async () => {
+    const repository = await trackedProject('math.ts', groupedTest('toBe(-2)'));
+
+    commitAll(repository);
+    git(repository, 'rm', 'src/math.test.ts');
+
+    const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator false']);
+    expect(existsSync(join(repository, 'src/math.test.ts'))).toBe(false);
+  },
+  strykerTimeout,
+);
+
+it(
+  'passes stronger sibling assertions',
+  async () => {
+    const repository = await trackedProject('math.ts', groupedTest('toBeTypeOf("number")'));
+
+    commitAll(repository);
+    const stronger = groupedTest('toBe(-2)').replace('add(1, 2);', 'expect(add(1, 2)).toBe(3);');
+
+    await writeFile(join(repository, 'src/math.test.ts'), stronger);
+
+    const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(report.status).toBe('pass');
+    expect(report.totals.killed).toBe(2);
+  },
+  strykerTimeout,
+);
 
 describe('mutation changed on one tracked file', () => {
   it(

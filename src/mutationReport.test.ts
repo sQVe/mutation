@@ -267,6 +267,61 @@ const withTestCount = (facts: MutationFacts, count: number): MutationFacts => ({
 });
 
 describe('buildMutationReport with false survivors', () => {
+  it('keeps an unrelated absolute path outside the test run invalid', () => {
+    const failure = mutant({
+      static: true,
+      status: 'RuntimeError',
+      statusReason: 'An error occurred outside of a test run: /sandbox/worker.ts: crashed',
+    });
+
+    const facts = withTestCount(factsOf({ 'src/a.ts': [failure] }), 1);
+
+    const { report, exitCode } = buildMutationReport(facts);
+
+    expect(exitCode).toBe(1);
+    expect(report.totals.invalid).toBe(1);
+    expect(report.falseSurvivors).toEqual([]);
+  });
+
+  it('separates a Vitest collection failure from other runtime errors', () => {
+    const failure = mutant({
+      static: true,
+      status: 'RuntimeError',
+      statusReason: 'An error occurred outside of a test run: /sandbox/a.test.ts: bad limit',
+    });
+
+    const error = mutant({ static: true, status: 'RuntimeError', statusReason: 'worker crashed' });
+    const facts = withTestCount(factsOf({ 'src/a.ts': [failure, error] }), 1);
+
+    const { report } = buildMutationReport(facts);
+
+    expect(report.status).toBe('survivors');
+    expect(report.totals).toMatchObject({ invalid: 1, survived: 0, falseSurvived: 1 });
+    expect(report.falseSurvivors).toHaveLength(1);
+    expect(report.survivors).toEqual([]);
+  });
+
+  it('recognizes Windows collection paths and leaves unrelated diagnostics invalid', () => {
+    const prefix = 'An error occurred outside of a test run: ';
+
+    const reasons = [
+      prefix + 'C:\\src\\a.test.ts: failed',
+      'other ' + prefix + '/a.ts: failed',
+      prefix + 'C:relative',
+    ];
+
+    const errors = reasons.map((statusReason) =>
+      mutant({ status: 'RuntimeError', static: true, statusReason }),
+    );
+
+    const facts = withTestCount(factsOf({ 'src/math.ts': errors }), 1);
+
+    expect(buildMutationReport(facts).report.totals).toMatchObject({
+      falseSurvived: 1,
+      invalid: 2,
+    });
+  });
+
   it('lists a static survivor that ran fewer tests than the report holds apart', () => {
     const facts = withTestCount(
       factsOf({ 'src/a.ts': [mutant({ static: true, testsCompleted: 0 })] }),

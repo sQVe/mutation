@@ -1,8 +1,9 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { commitAll, createStrykerProject, mutantAt, reportOf } from '../tests/strykerProject.ts';
 import type { StrykerResponse } from '../tests/strykerProject.ts';
@@ -92,6 +93,271 @@ const editMath = (root: string) =>
   );
 
 describe('mutate in changed mode', () => {
+  it('rejects a baseline that ran fewer tests for a static survivor', async () => {
+    const current = reportOf({ 'src/math.ts': [mutantAt(3)] });
+    const incomplete = { ...mutantAt(3), static: true, testsCompleted: 0 };
+
+    const previous = {
+      ...reportOf({ 'src/math.ts': [incomplete] }),
+      config: { testRunner: 'vitest' },
+      testFiles: { 'src/math.test.ts': { tests: [{ id: '1', name: 'negates' }] } },
+    };
+
+    const project = await strykerProjectWith({}, [{ report: current }, { report: previous }]);
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('Inconclusive base result');
+    expect(await project.calls()).toHaveLength(2);
+  });
+
+  it('excludes a static collection failure that already happened at the base', async () => {
+    const failure = {
+      ...mutantAt(3, 'RuntimeError'),
+      static: true,
+      statusReason: 'An error occurred outside of a test run: /src/math.test.ts: failed',
+    };
+
+    const report = {
+      ...reportOf({ 'src/math.ts': [failure] }),
+      config: { testRunner: 'vitest' },
+      testFiles: { 'src/math.test.ts': { tests: [] } },
+    };
+
+    const project = await strykerProjectWith({}, [{ report }]);
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    const result = await mutate(changed(), project.root);
+
+    expect(result.report.falseSurvivors).toEqual([]);
+    expect(result.report.status).toBe('nothing');
+    expect(await project.calls()).toHaveLength(2);
+  });
+
+  it('does not call the whole run invalid after removing an old survivor', async () => {
+    const report = reportOf({ 'src/math.ts': [mutantAt(1, 'CompileError'), mutantAt(3)] });
+    const project = await strykerProjectWith({}, [{ report }]);
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    const result = await mutate(changed(), project.root);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.report.totals).toMatchObject({ mutants: 1, invalid: 1 });
+    expect(result.report.survivors).toEqual([]);
+  });
+
+  it('refuses to pass when neither revision discovers any tests', async () => {
+    const project = await strykerProjectWith({}, [{ emptySuite: true }]);
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('No tests discovered');
+    expect(await project.calls()).toHaveLength(2);
+  });
+
+  it('preserves empty discovery when merging folder reports', async () => {
+    const project = await strykerProjectWith({}, [{ emptySuite: true }]);
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    const command = changed({ sameFolderTests: true });
+
+    await expect(mutate(command, project.root)).rejects.toThrow('No tests discovered');
+    expect(await project.calls()).toHaveLength(2);
+  });
+
+  it('rejects legacy files selection before running either suite', async () => {
+    const project = await strykerProjectWith({}, undefined, { files: ['src/math.ts'] });
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('ignorePatterns');
+    expect(await project.calls()).toEqual([]);
+  });
+
+  it('refuses preselected test files before either comparison run', async () => {
+    const project = await strykerProjectWith({}, undefined, { testFiles: ['src/*.test.ts'] });
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('testFiles');
+    expect(await project.calls()).toEqual([]);
+  });
+
+  it('refuses in-place comparisons without touching the test', async () => {
+    const project = await strykerProjectWith({}, undefined, { inPlace: true });
+    const path = 'src/math.test.ts';
+
+    await project.write({ [path]: 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('inPlace');
+    expect(await project.calls()).toEqual([]);
+    expect(await readFile(join(project.root, path), 'utf8')).toBe('changed');
+  });
+
+  it('preserves a configured build command by refusing test comparisons', async () => {
+    const project = await strykerProjectWith({}, undefined, { buildCommand: 'tsc' });
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('buildCommand');
+    expect(await project.calls()).toEqual([]);
+  });
+
+  it('charges the cap once and avoids incremental reuse on both sides', async () => {
+    const path = 'src/math.ts';
+
+    const project = await strykerProjectWith({}, [
+      { report: reportOf({ [path]: [mutantAt(3)] }) },
+      { report: reportOf({ [path]: [mutantAt(3, 'Killed')] }) },
+    ]);
+
+    await project.write({ 'src/math.test.ts': 'changed', 'src/math.test.tsx': 'new' });
+    const capped = await mutate(changed({ maxMutants: 1 }), project.root);
+
+    expect(capped.exitCode).toBe(1);
+    expect(capped.report.unmutated).toEqual([path]);
+    expect(await project.calls()).toEqual([]);
+
+    const result = await mutate(changed({ maxMutants: 4 }), project.root);
+    const calls = await project.calls();
+
+    expect(result.report.status).toBe('survivors');
+    expect(calls.map(({ config }) => config.mutate)).toEqual([[path], [path]]);
+    expect(calls.map(({ config }) => config['incremental'])).toEqual([false, false]);
+    expect(calls.map(({ config }) => config['inPlace'])).toEqual([false, false]);
+    expect(calls[0]?.config['buildCommand']).toBeUndefined();
+
+    expect(calls[1]?.config['buildCommand']).toMatch(
+      /^node .+testOverlay\.(?:ts|js) .+base\.json$/,
+    );
+  });
+
+  it('keeps production lines scoped when a test changes too', async () => {
+    const project = await strykerProjectWith();
+
+    await editMath(project.root);
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await mutate(changed(), project.root);
+
+    const calls = await project.calls();
+
+    expect(calls.map(({ config }) => config.mutate)).toEqual([['src/math.ts:4-6']]);
+    expect(calls[0]?.config['incremental']).toBe(true);
+  });
+
+  it('skips comparison if the production edit only removes lines', async () => {
+    const project = await strykerProjectWith();
+
+    await project.write({
+      'src/math.ts': math.split('\n')[0] + '\n',
+      'src/math.test.ts': 'changed',
+    });
+
+    const { report } = await mutate(changed(), project.root);
+
+    expect(report.status).toBe('nothing');
+    expect(await project.calls()).toEqual([]);
+  });
+
+  it('does not request a baseline when the current tests kill every mutant', async () => {
+    const report = reportOf({ 'src/math.ts': [mutantAt(3, 'Killed')] });
+    const project = await strykerProjectWith({}, [{ report }, { status: 1 }]);
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    const result = await mutate(changed(), project.root);
+
+    expect(result.report.status).toBe('pass');
+    expect(await project.calls()).toHaveLength(1);
+  });
+
+  it('checks a shared survivor even when the other file and mutant were killed', async () => {
+    const killed = mutantAt(1, 'Killed');
+    const report = reportOf({ 'src/math.ts': [killed, mutantAt(3)], 'src/label.ts': [killed] });
+    const project = await strykerProjectWith({ 'src/label.ts': label }, [{ report }]);
+    const errors = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+
+    onTestFinished(() => {
+      errors.mockRestore();
+    });
+
+    await project.write({ 'src/math.test.ts': 'changed', 'src/label.test.ts': 'new' });
+    const result = await mutate(changed(), project.root);
+
+    expect(result.report.status).toBe('pass');
+    expect(result.report.totals).toMatchObject({ killed: 2, mutants: 2 });
+
+    expect(errors).toHaveBeenCalledWith(
+      'Pre-existing survivor: src/math.ts:3:1 ArithmeticOperator "-"\n',
+    );
+  });
+
+  it('compares against a commit selected by its message', async () => {
+    const path = 'src/math.ts';
+
+    const project = await strykerProjectWith({}, [
+      { report: reportOf({ [path]: [mutantAt(3)] }) },
+      { report: reportOf({ [path]: [mutantAt(3, 'Killed')] }) },
+    ]);
+
+    await project.write({ 'src/math.test.ts': 'weaker' });
+    const result = await mutate(changed({ base: ':/base' }), project.root);
+
+    expect(result.report.status).toBe('survivors');
+    expect(result.report.survivors).toHaveLength(1);
+  });
+
+  it('keeps the original base tree if the ref disappears while instrumenting', async () => {
+    const project = await strykerProjectWith();
+    const cwd = project.root;
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    execFileSync('git', ['branch', 'moving'], { cwd });
+    const result = mutate(changed({ base: 'moving' }), cwd);
+    execFileSync('git', ['branch', '-d', 'moving'], { cwd });
+
+    await expect(result).resolves.toMatchObject({ exitCode: 0, report: { status: 'nothing' } });
+    expect(await project.calls()).toHaveLength(2);
+  });
+
+  it('leaves explicit revision ranges on the production path', async () => {
+    const project = await strykerProjectWith();
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    await commitAll(project.root);
+
+    for (const base of ['HEAD^-', 'HEAD^-1', 'HEAD^@', 'HEAD^!', 'HEAD~1..HEAD', 'HEAD~1...HEAD']) {
+      const result = await mutate(changed({ base }), project.root);
+      expect(result.report.status).toBe('nothing');
+    }
+
+    expect(await project.calls()).toEqual([]);
+  });
+
+  it('skips ignored sibling tests before checking comparison settings', async () => {
+    const project = await strykerProjectWith({}, undefined, {
+      ignorePatterns: ['src/math.test.ts'],
+      inPlace: true,
+    });
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    const result = await mutate(changed(), project.root);
+
+    expect(result.report.status).toBe('nothing');
+    expect(await project.calls()).toEqual([]);
+  });
+
+  it('refuses explicit Bun test files before starting comparisons', async () => {
+    const project = await strykerProjectWith({}, undefined, {
+      bun: { testFiles: ['src/math.test.ts'] },
+    });
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('testFiles');
+    expect(await project.calls()).toEqual([]);
+  });
+
   it('runs no Stryker and reports nothing when nothing changed', async () => {
     const project = await strykerProjectWith();
 
@@ -160,7 +426,7 @@ describe('mutate in changed mode', () => {
     const project = await strykerProjectWith();
 
     await project.write({
-      'src/math.test.ts': 'export const changed = 1;\n',
+      'src/other.test.ts': 'export const changed = 1;\n',
       'src/generated/output.ts': label,
       'README.md': 'changed\n',
       'lib/other.ts': label,

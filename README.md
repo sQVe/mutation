@@ -15,6 +15,10 @@ pnpm add -D @sqve/mutation @stryker-mutator/api @stryker-mutator/core \
   @stryker-mutator/instrumenter @stryker-mutator/util @stryker-mutator/vitest-runner
 ```
 
+Install matching Stryker packages in the `^10.1.1` range. Vitest 5 needs
+`@stryker-mutator/vitest-runner` 10.1.1 or later to run assertions inside `describe` during mutation
+testing.
+
 For Bun, install `@hughescr/stryker-bun-runner` instead of the Vitest runner. Node 24.21 or newer
 runs the command.
 
@@ -60,6 +64,33 @@ Each Stryker run gets its own temporary folder as `TMPDIR`, `TMP`, and `TEMP`, a
 removes it after the run. Folders that tests create in `os.tmpdir()` go there, so they are removed
 even when Stryker kills a test that hangs. If the command cannot remove the folder, it names the
 folder on stderr and still writes the report.
+
+## Changes to sibling tests
+
+When no production file changed, `mutation changed <base>` compares changes to `*.test.ts` and
+`*.test.tsx` files against a single base commit. For example, an edit to `src/math.test.ts` selects
+the whole of `src/math.ts` or `src/math.tsx`. Exactly one must exist and match the production globs.
+The command warns on stderr when it cannot select a sibling. If it selects none, it reports
+`nothing` and exits 0.
+
+The comparison covers only these siblings. It does not follow imports to other modules. Changes to
+helpers, snapshots or configuration alone do not trigger it. A production change, even a deletion,
+keeps the normal changed-line behavior. Explicit Git ranges also keep that behavior.
+
+The command applies the cap once, runs the configured suite, and checks current survivors against
+the same production files with the old tests. Inside Stryker's sandbox, it replaces only the mapped
+tests with their UTF-8 Git blobs. Git checkout filters do not run. Both runs use the current
+dependencies, helpers, snapshots and configuration with incremental results off.
+
+The command exits 1 if the old tests cannot run with those inputs, or if both runs find no tests. It
+also exits 1 for comparisons with `inPlace: true`, a `buildCommand`, legacy `files` or explicit
+`testFiles`. Replace `files` with `ignorePatterns` to keep exclusions consistent between runs. The
+comparison needs a disposable sandbox, the build step and automatic test discovery.
+
+Only a mutant killed at the base that now survives or loses coverage enters the survivor report. The
+command lists pre-existing survivors on stderr and excludes them from JSON totals. A mutant ignored
+at the base has no prior kill and stays out. A missing, invalid or timed-out base result for a
+current survivor makes the comparison fail.
 
 ## Defaults
 
@@ -242,19 +273,20 @@ and set `noCoverage` and `falseSurvived` to `0`.
   report with `mode` `null` have no such field.
 - `mode` is `null` when the command line named none.
 - `status` is `pass`, `survivors`, `nothing`, or `error`. `nothing` means no production line or no
-  mutant was in scope.
+  mutant remained in scope after excluding pre-existing survivors.
 - Survivors are `Survived` and `NoCoverage` mutants. `covered` is false for `NoCoverage`. Lines and
   columns count from 1, and the end column is exclusive.
-- `totals.invalid` counts `CompileError` and `RuntimeError` mutants. When every mutant is invalid,
-  the status is `error`.
-- A false survivor is a static mutant that the Vitest runner reports as `Survived` although fewer
-  tests completed than planned. The planned count is the number of tests in `coveredBy` when the
-  report's `config.ignoreStatic` is true. Otherwise it is every test in the report. The mutant may
-  have made a test file throw while Vitest loaded it, or it may have made a test skip itself, such
-  as with `it.skipIf`. Stryker's report does not tell the two apart. `falseSurvivors` lists them in
-  the shape of `survivors`. They are not in `survivors` or `totals.survived`, but they change the
-  status like survivors: `survivors`, and exit code 0 in either mode. Check each one by hand. The
-  Bun runner scores a load failure as `Killed`, so it has none.
+- `totals.invalid` counts compile and runtime errors except the Vitest load failures below. When
+  every mutant in the current run is invalid, the status is `error`. This check runs before the
+  exclusion of pre-existing survivors.
+- A false survivor is a static mutant that causes a Vitest test file to fail during collection or
+  survives with fewer completed tests than planned. The planned count is the number of tests in
+  `coveredBy` when the report's `config.ignoreStatic` is true. Otherwise it is every test in the
+  report. The mutant may have made a test file throw while Vitest loaded it, or it may have made a
+  test skip itself, such as with `it.skipIf`. `falseSurvivors` lists them in the shape of
+  `survivors`. They are not in `survivors` or `totals.survived`, but they change the status like
+  survivors: `survivors`, and exit code 0 in either mode. Check each one by hand. The Bun runner
+  scores a load failure as `Killed`, so it has none.
 
 ## Report command
 

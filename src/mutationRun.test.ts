@@ -159,6 +159,81 @@ const recordStderr = (): string[] => {
 };
 
 describe('runStrykerReport', () => {
+  it.each([
+    { name: 'a missing report without an empty marker', response: { status: 0 }, error: /ENOENT/ },
+    {
+      name: 'a nonzero exit despite an empty marker',
+      response: { emptySuite: true, status: 4 },
+      error: /status 4/,
+    },
+  ])('rejects $name during comparison', async ({ response, error }) => {
+    const project = await createStrykerProject(onTestFinished, {}, [response]);
+    const request = runOf(project.root, { comparison: { kind: 'current', tests: [] } });
+
+    expect(() => runStrykerReport(request)).toThrow(error);
+    expect(await project.calls()).toHaveLength(1);
+  });
+
+  it('reports the instrumented locations as uncovered for a confirmed empty suite', async () => {
+    const project = await createStrykerProject(onTestFinished, {}, [{ emptySuite: true }]);
+    const covered = mutantAt(1);
+    const ignored = mutantAt(2, 'Ignored');
+
+    const result = runStrykerReport(
+      runOf(project.root, {
+        comparison: { kind: 'current', tests: ['src/a.test.ts'] },
+        mutantsOf: new Map([['src/a.ts', [covered, ignored]]]),
+      }),
+    );
+
+    expect(result.files['src/a.ts']?.mutants).toEqual([
+      {
+        mutatorName: 'ArithmeticOperator',
+        replacement: '-',
+        status: 'NoCoverage',
+        location: { start: { line: 2, column: 2 }, end: { line: 2, column: 6 } },
+      },
+    ]);
+  });
+
+  it('uses the original folder test list only for the baseline', async () => {
+    const project = await createStrykerProject(onTestFinished, {
+      'src/a.ts': '',
+      'src/new.test.ts': '',
+      'src/stable.test.ts': '',
+    });
+
+    const comparison = new Map([
+      ['src/old.test.ts', 'original'],
+      ['src/new.test.ts', null],
+      ['other/notHere.test.ts', 'outside'],
+    ]);
+
+    runStrykerReport(
+      runOf(project.root, {
+        sameFolderTests: true,
+        comparison: { kind: 'current', tests: ['src/a.test.ts'] },
+      }),
+    );
+
+    runStrykerReport(
+      runOf(project.root, {
+        sameFolderTests: true,
+        comparison: { kind: 'base', tests: comparison },
+      }),
+    );
+
+    const [current, base] = await project.calls();
+
+    expect(current?.config.bun?.testFiles).toEqual(['src/new.test.ts', 'src/stable.test.ts']);
+    expect(base?.config.bun?.testFiles).toEqual(['src/old.test.ts', 'src/stable.test.ts']);
+    expect(current?.config['buildCommand']).toBeUndefined();
+    expect(base?.config['buildCommand']).toMatch(/^node .+testOverlay\.(?:ts|js) .+base\.json$/);
+    expect(base?.overlay).toMatchObject({ root: project.root, tests: [...comparison] });
+    expect(base?.config['allowEmpty']).toBe(true);
+    expect(base?.config['reporters']).toContain('mutationEmptySuite');
+  });
+
   it('returns the report that Stryker wrote', async () => {
     const report = reportOf({ 'src/a.ts': [mutantAt(1, 'Killed'), mutantAt(2)] });
     const project = await createStrykerProject(onTestFinished, {}, [{ report }]);

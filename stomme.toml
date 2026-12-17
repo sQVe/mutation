@@ -26,11 +26,13 @@ public = []
 imports = [
   "commandParser",
   "mutationConfig",
+  "mutationGit",
   "mutationIgnorePolicy",
   "mutationIgnorer",
   "mutationReport",
   "mutationRun",
   "mutationScope",
+  "siblingTests",
 ]
 
 [modules.mutationCli]
@@ -42,6 +44,11 @@ imports = ["commandParser", "errorMessage", "mutation", "mutationReport", "repor
 path = "src/mutationConfig.ts"
 public = []
 imports = ["mutationIgnorePolicy", "mutationReport"]
+
+[modules.mutationGit]
+path = "src/mutationGit.ts"
+public = []
+imports = ["mutationRun"]
 
 [modules.mutationIgnorePolicy]
 path = "src/mutationIgnorePolicy.ts"
@@ -61,7 +68,14 @@ imports = ["survivorReport"]
 [modules.mutationRun]
 path = "src/mutationRun.ts"
 public = []
-imports = ["errorMessage", "mutationConfig", "mutationReport", "mutationScope"]
+imports = [
+  "errorMessage",
+  "mutationConfig",
+  "mutationIgnorer",
+  "mutationReport",
+  "mutationScope",
+  "testOverlay",
+]
 
 [modules.mutationScope]
 path = "src/mutationScope.ts"
@@ -73,6 +87,11 @@ path = "src/reportCommand.ts"
 public = []
 imports = ["errorMessage", "mutationCli", "survivorReport", "survivorReportOutput"]
 
+[modules.siblingTests]
+path = "src/siblingTests.ts"
+public = []
+imports = ["mutationReport", "mutationScope"]
+
 [modules.survivorReport]
 path = "src/survivorReport.ts"
 public = []
@@ -82,3 +101,8 @@ imports = ["errorMessage"]
 path = "src/survivorReportOutput.ts"
 public = []
 imports = ["survivorReport"]
+
+[modules.testOverlay]
+path = "src/testOverlay.ts"
+public = []
+imports = []
