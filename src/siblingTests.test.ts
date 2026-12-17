@@ -103,6 +103,20 @@ it('selects only unique eligible siblings and warns for missing or ambiguous one
   ]);
 });
 
+it('treats a base directory at the test path as an absent test', async () => {
+  const project = await createStrykerProject(onTestFinished, {
+    'src/math.test.ts/README.md': 'retained',
+    'src/view.test.ts': 'original',
+  });
+
+  const tests = ['src/math.test.ts', 'src/view.test.ts'];
+
+  expect([...readBaseTests(project.root, 'HEAD', tests)]).toEqual([
+    ['src/math.test.ts', null],
+    ['src/view.test.ts', 'original'],
+  ]);
+});
+
 it('reads exact tracked test paths and marks absent ones without following symlinks', async () => {
   const test = 'src/[a] file.test.ts';
   const added = 'src/new.test.tsx';

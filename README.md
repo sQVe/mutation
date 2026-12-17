@@ -15,8 +15,9 @@ pnpm add -D @sqve/mutation @stryker-mutator/api @stryker-mutator/core \
   @stryker-mutator/instrumenter @stryker-mutator/util @stryker-mutator/vitest-runner
 ```
 
-Use matching Stryker versions. Vitest 5 needs `@stryker-mutator/vitest-runner` 10.1.1 or later to
-run assertions inside `describe` during mutation testing.
+Install matching Stryker packages in the `^10.1.1` range. Vitest 5 needs
+`@stryker-mutator/vitest-runner` 10.1.1 or later to run assertions inside `describe` during mutation
+testing.
 
 For Bun, install `@hughescr/stryker-bun-runner` instead of the Vitest runner. Node 24.21 or newer
 runs the command.
@@ -82,7 +83,8 @@ tests with their UTF-8 Git blobs. Git checkout filters do not run. Both runs use
 dependencies, helpers, snapshots and configuration with incremental results off.
 
 The command exits 1 if the old tests cannot run with those inputs, or if both runs find no tests. It
-also exits 1 for comparisons with `inPlace: true`, a `buildCommand` or explicit `testFiles`. The
+also exits 1 for comparisons with `inPlace: true`, a `buildCommand`, legacy `files` or explicit
+`testFiles`. Replace `files` with `ignorePatterns` to keep exclusions consistent between runs. The
 comparison needs a disposable sandbox, the build step and automatic test discovery.
 
 Only a mutant killed at the base that now survives or loses coverage enters the survivor report. The

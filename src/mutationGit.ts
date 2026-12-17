@@ -38,7 +38,11 @@ export const readBaseTests = (root: string, base: string, tests: string[]): Base
     const path = entry.slice(separator + 1);
     const [mode, , object] = entry.slice(0, separator).split(' ');
 
-    if (!contents.has(path) || mode?.startsWith('100') !== true || object === undefined) {
+    if (!contents.has(path)) {
+      continue;
+    }
+
+    if (mode?.startsWith('100') !== true || object === undefined) {
       throw new Error(`Expected a regular test file at ${path}`);
     }
 

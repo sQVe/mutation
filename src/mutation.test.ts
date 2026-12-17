@@ -160,6 +160,15 @@ describe('mutate in changed mode', () => {
     expect(await project.calls()).toHaveLength(2);
   });
 
+  it('rejects legacy files selection before running either suite', async () => {
+    const project = await strykerProjectWith({}, undefined, { files: ['src/math.ts'] });
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('ignorePatterns');
+    expect(await project.calls()).toEqual([]);
+  });
+
   it('refuses preselected test files before either comparison run', async () => {
     const project = await strykerProjectWith({}, undefined, { testFiles: ['src/*.test.ts'] });
 

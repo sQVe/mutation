@@ -316,6 +316,12 @@ const runPerFolder = (run: StrykerRun, directory: string) => {
 };
 
 const comparisonConfig = (config: StrykerConfig) => {
+  if (config['files'] !== undefined) {
+    throw new Error(
+      'Test comparisons need consistent exclusions. Replace files with ignorePatterns.',
+    );
+  }
+
   if (config['testFiles'] !== undefined || config.bun?.['testFiles'] !== undefined) {
     throw new Error('Test comparisons need automatic discovery. Remove testFiles.');
   }
