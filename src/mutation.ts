@@ -86,18 +86,6 @@ const changedFiles = (
     return { scopes };
   }
 
-  if (config['testFiles'] !== undefined || config.bun?.['testFiles'] !== undefined) {
-    throw new Error('Test comparisons need automatic discovery. Remove testFiles.');
-  }
-
-  if (config['inPlace'] === true) {
-    throw new Error('Test comparisons need a Stryker sandbox. Turn off inPlace.');
-  }
-
-  if (config['buildCommand'] !== undefined) {
-    throw new Error('Test comparisons cannot replace a configured buildCommand.');
-  }
-
   return { scopes: siblings.scopes, comparison: { base: tree, tests: siblings.tests } };
 };
 
@@ -219,7 +207,7 @@ const compareTests = (
 
   const root = request.root;
   const baseTests = readBaseTests(root, comparison.base, comparison.tests);
-  const previous = runStrykerReport({ ...request, comparison: baseTests });
+  const previous = runStrykerReport({ ...request, comparison: { kind: 'base', tests: baseTests } });
 
   const { report, existing } = excludeExisting(stryker, withScopePaths(previous, request.scopes));
 
@@ -268,9 +256,8 @@ export const mutate = async (
 
   const request: StrykerRun = {
     root,
-    ...(comparison
-      ? { comparison: 'current', config: { ...config, incremental: false, inPlace: false } }
-      : { config }),
+    config,
+    ...(comparison ? { comparison: { kind: 'current', tests: comparison.tests } } : {}),
     mode: command.mode,
     scopes: runScopes,
     sameFolderTests: command.sameFolderTests,

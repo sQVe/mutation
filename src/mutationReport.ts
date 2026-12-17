@@ -137,8 +137,11 @@ export const mergeStrykerReports = (reports: readonly StrykerReport[]): StrykerR
   for (const [index, report] of reports.entries()) {
     const prefixed = (id: string) => (reports.length > 1 ? `${index}:${id}` : id);
 
-    for (const [path, { mutants }] of Object.entries(report.files)) {
-      merged.files[path] = { mutants: mutants.map((mutant) => prefixedIds(mutant, prefixed)) };
+    for (const [path, file] of Object.entries(report.files)) {
+      merged.files[path] = {
+        ...file,
+        mutants: file.mutants.map((mutant) => prefixedIds(mutant, prefixed)),
+      };
     }
 
     for (const [path, { tests }] of Object.entries(report.testFiles ?? {})) {

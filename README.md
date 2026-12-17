@@ -77,10 +77,13 @@ helpers, snapshots or configuration alone do not trigger it. A production change
 keeps the normal changed-line behavior. Explicit Git ranges also keep that behavior.
 
 The command applies the cap once, runs the configured suite, and checks current survivors against
-the same production files with the old tests. It substitutes the changed tests inside Stryker's
-sandbox using Git blobs. Both runs use the current dependencies, helpers and configuration with
-incremental results off. The comparison needs automatic test discovery and refuses `inPlace`,
-`buildCommand` and explicit `testFiles` settings.
+the same production files with the old tests. Inside Stryker's sandbox, it replaces only the mapped
+tests with their UTF-8 Git blobs. Git checkout filters do not run. Both runs use the current
+dependencies, helpers, snapshots and configuration with incremental results off.
+
+The command exits 1 if the old tests cannot run with those inputs, or if both runs find no tests. It
+also exits 1 for comparisons with `inPlace: true`, a `buildCommand` or explicit `testFiles`. The
+comparison needs a disposable sandbox, the build step and automatic test discovery.
 
 Only a mutant killed at the base that now survives or loses coverage enters the survivor report. The
 command lists pre-existing survivors on stderr and excludes them from JSON totals. A mutant ignored
@@ -272,7 +275,8 @@ and set `noCoverage` and `falseSurvived` to `0`.
 - Survivors are `Survived` and `NoCoverage` mutants. `covered` is false for `NoCoverage`. Lines and
   columns count from 1, and the end column is exclusive.
 - `totals.invalid` counts compile and runtime errors except the Vitest load failures below. When
-  every mutant is invalid, the status is `error`.
+  every mutant in the current run is invalid, the status is `error`. This check runs before the
+  exclusion of pre-existing survivors.
 - A false survivor is a static mutant that causes a Vitest test file to fail during collection or
   survives with fewer completed tests than planned. The planned count is the number of tests in
   `coveredBy` when the report's `config.ignoreStatic` is true. Otherwise it is every test in the

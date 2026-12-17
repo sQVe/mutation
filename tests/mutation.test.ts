@@ -323,6 +323,26 @@ it(
 );
 
 it(
+  'checks a deleted sole Bun test with automatic discovery',
+  async () => {
+    const repository = await createProject(
+      { ...baseConfig, ...runnerConfig.bun },
+      { 'src/math.ts': sources, 'src/math.test.ts': sameFolderTest('bun') },
+    );
+
+    commitAll(repository);
+    git(repository, 'rm', 'src/math.test.ts');
+    const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator false']);
+    expect(existsSync(join(repository, 'src/math.test.ts'))).toBe(false);
+  },
+  strykerTimeout,
+);
+
+it(
   'reports a lost kill after removing the last Vitest test',
   async () => {
     const repository = await trackedProject('math.ts', groupedTest('toBe(-2)'));

@@ -166,7 +166,7 @@ describe('runStrykerReport', () => {
 
     const result = runStrykerReport(
       runOf(project.root, {
-        comparison: 'current',
+        comparison: { kind: 'current', tests: ['src/a.test.ts'] },
         mutantsOf: new Map([['src/a.ts', [covered, ignored]]]),
       }),
     );
@@ -194,8 +194,20 @@ describe('runStrykerReport', () => {
       ['other/notHere.test.ts', 'outside'],
     ]);
 
-    runStrykerReport(runOf(project.root, { sameFolderTests: true, comparison: 'current' }));
-    runStrykerReport(runOf(project.root, { sameFolderTests: true, comparison }));
+    runStrykerReport(
+      runOf(project.root, {
+        sameFolderTests: true,
+        comparison: { kind: 'current', tests: ['src/a.test.ts'] },
+      }),
+    );
+
+    runStrykerReport(
+      runOf(project.root, {
+        sameFolderTests: true,
+        comparison: { kind: 'base', tests: comparison },
+      }),
+    );
+
     const [current, base] = await project.calls();
 
     expect(current?.config.bun?.testFiles).toEqual(['src/new.test.ts', 'src/stable.test.ts']);

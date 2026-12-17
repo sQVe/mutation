@@ -22,12 +22,15 @@ export const mutationIgnorer: Ignorer = {
   },
 };
 
+export const emptySuiteReporterName = 'mutationEmptySuite';
+export const emptySuiteMarker = (reportPath: string): string => `${reportPath}.empty`;
+
 // With allowEmpty Stryker exits before its JSON reporter runs. A missing report alone
 // cannot distinguish an empty suite from a broken reporter.
 const emptySuite = (options: StrykerOptions): Reporter => ({
   onDryRunCompleted({ result }) {
     if (result.tests.length === 0) {
-      writeFileSync(`${options.jsonReporter.fileName}.empty`, '');
+      writeFileSync(emptySuiteMarker(options.jsonReporter.fileName), '');
     }
   },
 });
@@ -36,5 +39,5 @@ emptySuite.inject = tokens(commonTokens.options);
 
 export const strykerPlugins = [
   declareValuePlugin(PluginKind.Ignore, ignorerName, mutationIgnorer),
-  declareFactoryPlugin(PluginKind.Reporter, 'mutationEmptySuite', emptySuite),
+  declareFactoryPlugin(PluginKind.Reporter, emptySuiteReporterName, emptySuite),
 ];

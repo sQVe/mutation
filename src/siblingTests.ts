@@ -67,6 +67,10 @@ export const excludeExisting = (
   const isFalse = falseSurvivorTest(current);
 
   for (const [path, file] of Object.entries(current.files)) {
+    if (file['emptySuite'] === true && base.files[path]?.['emptySuite'] === true) {
+      throw new Error(`No tests discovered for ${path} in either revision.`);
+    }
+
     const previous = new Map(
       (base.files[path]?.mutants ?? []).map((mutant) => [identity(mutant), mutant]),
     );
