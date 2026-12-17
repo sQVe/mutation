@@ -219,6 +219,41 @@ export const withPlannedTests = (report: StrykerReport): StrykerReport => {
   return report;
 };
 
+export const collectionFailure = (
+  report: StrykerReport | undefined,
+  mutant: Mutant,
+): string | undefined => {
+  if (
+    mutant.status !== 'RuntimeError' ||
+    mutant.static !== true ||
+    report?.config?.testRunner !== 'vitest'
+  ) {
+    return undefined;
+  }
+
+  const reason = mutant.statusReason?.replaceAll('\\', '/') ?? '';
+
+  const [, path, message] =
+    /^An error occurred outside of a test run: ((?:\/|[A-Za-z]:\/).+?): (.+)$/s.exec(reason) ?? [];
+
+  if (path === undefined) {
+    return undefined;
+  }
+
+  const files = Object.keys(report.testFiles ?? {});
+  const relative = path.replace(/^.*\/sandbox-[^/]+\//, '');
+
+  const file = files.find((name) =>
+    relative === path ? path.endsWith('/' + name) : relative === name,
+  );
+
+  if (file === undefined) {
+    return undefined;
+  }
+
+  return file + ': ' + message;
+};
+
 // Vitest can report a collection failure explicitly or count fewer completed tests.
 // With related tests, a smaller count alone proves nothing.
 export const falseSurvivorTest = (
@@ -232,9 +267,7 @@ export const falseSurvivorTest = (
     }
 
     if (mutant.status === 'RuntimeError') {
-      return /^An error occurred outside of a test run: (?:\/|[A-Za-z]:[\\/])/.test(
-        mutant.statusReason ?? '',
-      );
+      return collectionFailure(report, mutant) !== undefined;
     }
 
     if (report.config.vitest?.related === true || mutant.status !== 'Survived') {

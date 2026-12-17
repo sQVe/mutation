@@ -115,10 +115,15 @@ describe('mutate in changed mode', () => {
     const failure = {
       ...mutantAt(3, 'RuntimeError'),
       static: true,
-      statusReason: 'An error occurred outside of a test run: /src/math.test.ts',
+      statusReason: 'An error occurred outside of a test run: /src/math.test.ts: failed',
     };
 
-    const report = { ...reportOf({ 'src/math.ts': [failure] }), config: { testRunner: 'vitest' } };
+    const report = {
+      ...reportOf({ 'src/math.ts': [failure] }),
+      config: { testRunner: 'vitest' },
+      testFiles: { 'src/math.test.ts': { tests: [] } },
+    };
+
     const project = await strykerProjectWith({}, [{ report }]);
 
     await project.write({ 'src/math.test.ts': 'changed' });

@@ -47,6 +47,33 @@ it('compares by exact replacement regardless of order or current coverage', () =
   }
 });
 
+const collectionReport = (sandbox: string, diagnostic: string) => ({
+  ...reportOf({
+    [path]: [
+      {
+        ...mutantAt(1, 'RuntimeError'),
+        static: true,
+        statusReason: `An error occurred outside of a test run: /${sandbox}/src/${diagnostic}`,
+      },
+    ],
+  }),
+  config: { testRunner: 'vitest' },
+  testFiles: { 'src/math.test.ts': { tests: [] }, 'src/other.test.ts': { tests: [] } },
+});
+
+it('compares collection failures by test path and message across sandboxes', () => {
+  const report = collectionReport('sandbox-now', 'math.test.ts: failed');
+  const previous = collectionReport('sandbox-old', 'math.test.ts: failed');
+
+  expect(excludeExisting(report, previous).existing).toHaveLength(1);
+
+  for (const diagnostic of ['other.test.ts: failed', 'math.test.ts: different']) {
+    const base = collectionReport('sandbox-old', diagnostic);
+    expect(() => excludeExisting(report, base)).toThrow('Inconclusive base result');
+    expect(report.files[path]?.mutants).toHaveLength(1);
+  }
+});
+
 it('rejects a timeout instead of claiming the old assertion killed the mutant', () => {
   const report = reportOf({ [path]: [mutantAt(1)] });
   const base = reportOf({ [path]: [mutantAt(1, 'Timeout')] });

@@ -2,7 +2,7 @@ import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Mutant, StrykerReport } from './mutationReport.ts';
-import { falseSurvivorTest, isSurvivor } from './mutationReport.ts';
+import { collectionFailure, falseSurvivorTest, isSurvivor } from './mutationReport.ts';
 import type { FileScope } from './mutationScope.ts';
 import { auditScope, isIgnoredByPatterns, isUnitTestFile } from './mutationScope.ts';
 
@@ -66,6 +66,12 @@ export const excludeExisting = (
   const wasFalse = falseSurvivorTest(base);
   const isFalse = falseSurvivorTest(current);
 
+  const comparable = (before: Mutant, after: Mutant) => {
+    const shared = wasFalse(before) ? isFalse(after) : isSurvivor(before);
+
+    return shared && collectionFailure(base, before) === collectionFailure(current, after);
+  };
+
   for (const [path, file] of Object.entries(current.files)) {
     if (file['emptySuite'] === true && base.files[path]?.['emptySuite'] === true) {
       throw new Error(`No tests discovered for ${path} in either revision.`);
@@ -93,10 +99,7 @@ export const excludeExisting = (
       const { line, column } = mutant.location.start;
       const label = `${path}:${line}:${column} ${mutant.mutatorName}`;
 
-      const comparable =
-        before !== undefined && (wasFalse(before) ? isFalse(mutant) : isSurvivor(before));
-
-      if (!comparable) {
+      if (!before || !comparable(before, mutant)) {
         throw new Error(`Inconclusive base result for ${label}: ${before?.status ?? 'missing'}`);
       }
 

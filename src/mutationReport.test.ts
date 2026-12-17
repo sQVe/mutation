@@ -267,6 +267,22 @@ const withTestCount = (facts: MutationFacts, count: number): MutationFacts => ({
 });
 
 describe('buildMutationReport with false survivors', () => {
+  it('keeps an unrelated absolute path outside the test run invalid', () => {
+    const failure = mutant({
+      static: true,
+      status: 'RuntimeError',
+      statusReason: 'An error occurred outside of a test run: /sandbox/worker.ts: crashed',
+    });
+
+    const facts = withTestCount(factsOf({ 'src/a.ts': [failure] }), 1);
+
+    const { report, exitCode } = buildMutationReport(facts);
+
+    expect(exitCode).toBe(1);
+    expect(report.totals.invalid).toBe(1);
+    expect(report.falseSurvivors).toEqual([]);
+  });
+
   it('separates a Vitest collection failure from other runtime errors', () => {
     const failure = mutant({
       static: true,
@@ -289,7 +305,7 @@ describe('buildMutationReport with false survivors', () => {
     const prefix = 'An error occurred outside of a test run: ';
 
     const reasons = [
-      prefix + 'C:\\src\\math.test.ts: failed',
+      prefix + 'C:\\src\\a.test.ts: failed',
       'other ' + prefix + '/a.ts: failed',
       prefix + 'C:relative',
     ];
