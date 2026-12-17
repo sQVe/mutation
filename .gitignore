@@ -12,3 +12,4 @@ coverage/
 reports/
 stryker.log
 .sync-lock
+.linear.toml
