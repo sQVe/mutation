@@ -273,7 +273,7 @@ const runFolder = (run: StrykerRun, directory: string, index: number, testFiles:
 
 const testsForFolder = (run: StrykerRun, folder: string) => {
   const files = readdirSync(join(run.root, folder), { withFileTypes: true })
-    .filter((entry) => entry.isFile())
+    .filter((entry) => run.comparison === undefined || entry.isFile())
     .map((entry) => entry.name);
 
   const entries = new Set(files);

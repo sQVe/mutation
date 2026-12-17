@@ -69,3 +69,27 @@ it('rejects a sandbox name outside the configured temporary directory', () => {
 
   expect(existsSync(join(fake, 'math.test.ts'))).toBe(false);
 });
+
+it('restores a test in place of a directory and removes only new tests', () => {
+  const { root, parent, sandbox, outside } = fixture();
+  const replaced = join(sandbox, 'math.test.ts');
+  const added = join(sandbox, 'new.test.ts');
+
+  mkdirSync(replaced);
+  writeFileSync(join(replaced, 'nested.test.ts'), 'nested');
+  writeFileSync(added, 'new');
+
+  applyTestOverlay(sandbox, {
+    root,
+    parent,
+    folders: [],
+    tests: [
+      ['math.test.ts', 'base'],
+      ['new.test.ts', null],
+    ],
+  });
+
+  expect(readFileSync(replaced, 'utf8')).toBe('base');
+  expect(existsSync(added)).toBe(false);
+  expect(readFileSync(outside, 'utf8')).toBe('original');
+});
