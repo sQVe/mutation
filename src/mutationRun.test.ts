@@ -159,6 +159,21 @@ const recordStderr = (): string[] => {
 };
 
 describe('runStrykerReport', () => {
+  it.each([
+    { name: 'a missing report without an empty marker', response: { status: 0 }, error: /ENOENT/ },
+    {
+      name: 'a nonzero exit despite an empty marker',
+      response: { emptySuite: true, status: 4 },
+      error: /status 4/,
+    },
+  ])('rejects $name during comparison', async ({ response, error }) => {
+    const project = await createStrykerProject(onTestFinished, {}, [response]);
+    const request = runOf(project.root, { comparison: { kind: 'current', tests: [] } });
+
+    expect(() => runStrykerReport(request)).toThrow(error);
+    expect(await project.calls()).toHaveLength(1);
+  });
+
   it('reports the instrumented locations as uncovered for a confirmed empty suite', async () => {
     const project = await createStrykerProject(onTestFinished, {}, [{ emptySuite: true }]);
     const covered = mutantAt(1);

@@ -29,6 +29,7 @@ import { mergeStrykerReports, strykerReportSchema, withPlannedTests } from './mu
 import type { Mutant, MutationMode, StrykerReport } from './mutationReport.ts';
 import { groupByFolder, mutatePatterns, unitTestFiles } from './mutationScope.ts';
 import type { FileScope } from './mutationScope.ts';
+import { overlayScript } from './testOverlay.ts';
 
 export type BaseTests = Map<string, string | null>;
 
@@ -271,7 +272,11 @@ const runFolder = (run: StrykerRun, directory: string, index: number, testFiles:
 };
 
 const testsForFolder = (run: StrykerRun, folder: string) => {
-  const entries = new Set(readdirSync(join(run.root, folder)));
+  const files = readdirSync(join(run.root, folder), { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name);
+
+  const entries = new Set(files);
   const baseTests = run.comparison?.kind === 'base' ? run.comparison.tests : undefined;
 
   for (const [path, content] of baseTests ?? []) {
@@ -369,32 +374,10 @@ const withComparison = (run: StrykerRun, directory: string) => {
 
   const script = join(directory, 'base.cjs');
   const entries = run.comparison.kind === 'base' ? [...run.comparison.tests] : [];
-  const data = JSON.stringify(entries);
+  const parent = resolve(run.root, config.tempDirName ?? '.stryker/tmp');
+  const source = overlayScript({ root: run.root, parent, folders, tests: entries });
 
-  writeFileSync(
-    script,
-    `const fs = require('node:fs');
-const path = require('node:path');
-const {randomUUID} = require('node:crypto');
-if (process.cwd() === ${JSON.stringify(run.root)} || !path.basename(process.cwd()).startsWith('sandbox-')) {
-  throw new Error('Expected a disposable Stryker sandbox');
-}
-for (const folder of ${JSON.stringify(folders)}) {
-  const name = randomUUID() + '.test.ts';
-  fs.writeFileSync(path.join(folder, name), 'export {};', {flag: 'wx'});
-}
-for (const [file, contents] of ${data}) {
-  if (contents === null) {
-    fs.rmSync(file, {force: true});
-  } else {
-    fs.mkdirSync(path.dirname(file), {recursive: true});
-    if (fs.lstatSync(file, {throwIfNoEntry: false})?.isDirectory()) {
-      fs.renameSync(file, file + '.' + randomUUID());
-    }
-    fs.writeFileSync(file, contents);
-  }
-}`,
-  );
+  writeFileSync(script, source);
 
   const escaped = script.replaceAll(' ', '\\ ');
   const buildCommand = `node ${escaped}`;
