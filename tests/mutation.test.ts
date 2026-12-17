@@ -343,6 +343,57 @@ it(
 );
 
 it(
+  'checks the first Bun test under a configured test root',
+  async () => {
+    const repository = await createProject(
+      { ...baseConfig, ...runnerConfig.bun },
+      { 'src/math.ts': sources, 'bunfig.toml': '[test]\nroot = "src"\n' },
+    );
+
+    commitAll(repository);
+    await writeFiles(repository, { 'src/math.test.ts': sameFolderTest('bun') });
+
+    const { status, report, stderr } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(report.status).toBe('pass');
+    expect(report.survivors).toEqual([]);
+    expect(stderr).toContain('Pre-existing survivor: src/math.ts:1:53 ArithmeticOperator');
+    expect(existsSync(join(repository, 'src/math.test.ts'))).toBe(true);
+  },
+  strykerTimeout,
+);
+
+it(
+  'checks a deleted Bun test replaced by a directory under the test root',
+  async () => {
+    const repository = await createProject(
+      { ...baseConfig, ...runnerConfig.bun },
+      {
+        'src/math.ts': sources,
+        'src/math.test.ts': sameFolderTest('bun'),
+        'bunfig.toml': '[test]\nroot = "src"\n',
+      },
+    );
+
+    commitAll(repository);
+    git(repository, 'rm', 'src/math.test.ts');
+    await writeFiles(repository, { 'src/math.test.ts/README.md': 'retained' });
+    const before = git(repository, 'status', '--porcelain').stdout;
+
+    const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(survivorLines(report)).toEqual(['src/math.ts:3 UnaryOperator false']);
+    expect(git(repository, 'status', '--porcelain').stdout).toBe(before);
+    expect(existsSync(join(repository, 'src/math.test.ts/README.md'))).toBe(true);
+  },
+  strykerTimeout,
+);
+
+it(
   'reports a lost kill after removing the last Vitest test',
   async () => {
     const repository = await trackedProject('math.ts', groupedTest('toBe(-2)'));

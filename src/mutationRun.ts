@@ -333,14 +333,19 @@ const comparisonConfig = (config: StrykerConfig) => {
 
 // Bun fails before reporting zero tests if it finds no test file. An empty module
 // lets discovery count the remaining tests when a file disappears on either side.
-const needsEmptyModule = ({ config, comparison, root, sameFolderTests }: StrykerRun) => {
+const emptyModuleFolders = ({ config, comparison, root, sameFolderTests }: StrykerRun) => {
   if (!comparison || config.testRunner !== 'bun' || sameFolderTests) {
-    return false;
+    return [];
   }
 
-  return comparison.kind === 'current'
-    ? comparison.tests.some((file) => !existsSync(join(root, file)))
-    : [...comparison.tests.values()].includes(null);
+  const missing =
+    comparison.kind === 'current'
+      ? comparison.tests.filter(
+          (file) => lstatSync(join(root, file), { throwIfNoEntry: false })?.isFile() !== true,
+        )
+      : [...comparison.tests.keys()].filter((file) => comparison.tests.get(file) === null);
+
+  return [...new Set(missing.map((file) => posix.dirname(file)))];
 };
 
 // Stryker calls buildCommand after copying the files and before linking dependencies.
@@ -350,9 +355,9 @@ const withComparison = (run: StrykerRun, directory: string) => {
   }
 
   const config = comparisonConfig(run.config);
-  const emptyModule = needsEmptyModule(run);
+  const folders = emptyModuleFolders(run);
 
-  if (run.comparison.kind === 'current' && !emptyModule) {
+  if (run.comparison.kind === 'current' && folders.length === 0) {
     return { ...run, config };
   }
 
@@ -364,17 +369,22 @@ const withComparison = (run: StrykerRun, directory: string) => {
     script,
     `const fs = require('node:fs');
 const path = require('node:path');
+const {randomUUID} = require('node:crypto');
 if (process.cwd() === ${JSON.stringify(run.root)} || !path.basename(process.cwd()).startsWith('sandbox-')) {
   throw new Error('Expected a disposable Stryker sandbox');
 }
-if (${emptyModule}) {
-  fs.writeFileSync(require('node:crypto').randomUUID() + '.test.ts', '', {flag: 'wx'});
+for (const folder of ${JSON.stringify(folders)}) {
+  const name = randomUUID() + '.test.ts';
+  fs.writeFileSync(path.join(folder, name), 'export {};', {flag: 'wx'});
 }
 for (const [file, contents] of ${data}) {
   if (contents === null) {
     fs.rmSync(file, {force: true});
   } else {
     fs.mkdirSync(path.dirname(file), {recursive: true});
+    if (fs.lstatSync(file, {throwIfNoEntry: false})?.isDirectory()) {
+      fs.renameSync(file, file + '.' + randomUUID());
+    }
     fs.writeFileSync(file, contents);
   }
 }`,

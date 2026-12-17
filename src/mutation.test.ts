@@ -150,6 +150,16 @@ describe('mutate in changed mode', () => {
     expect(await project.calls()).toHaveLength(2);
   });
 
+  it('preserves empty discovery when merging folder reports', async () => {
+    const project = await strykerProjectWith({}, [{ emptySuite: true }]);
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    const command = changed({ sameFolderTests: true });
+
+    await expect(mutate(command, project.root)).rejects.toThrow('No tests discovered');
+    expect(await project.calls()).toHaveLength(2);
+  });
+
   it('refuses preselected test files before either comparison run', async () => {
     const project = await strykerProjectWith({}, undefined, { testFiles: ['src/*.test.ts'] });
 
