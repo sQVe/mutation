@@ -15,6 +15,9 @@ pnpm add -D @sqve/mutation @stryker-mutator/api @stryker-mutator/core \
   @stryker-mutator/instrumenter @stryker-mutator/util @stryker-mutator/vitest-runner
 ```
 
+Use matching Stryker versions. Vitest 5 needs `@stryker-mutator/vitest-runner` 10.1.1 or later to
+run assertions inside `describe` during mutation testing.
+
 For Bun, install `@hughescr/stryker-bun-runner` instead of the Vitest runner. Node 24.21 or newer
 runs the command.
 

@@ -225,6 +225,33 @@ const trackedProject = (name: string, testSource = importingTest(name), extraCon
     },
   );
 
+const groupedTest = (assertion: string) => `import { describe, expect, it } from 'vitest';
+import { add, negate } from './math.ts';
+
+describe('math', () => {
+  it('adds', () => { add(1, 2); });
+  it('negates', () => expect(negate(2)).${assertion});
+});
+`;
+
+it(
+  'runs grouped Vitest assertions against a production change',
+  async () => {
+    const repository = await trackedProject('math.ts', groupedTest('toBe(-2)'));
+
+    commitAll(repository);
+    await writeFile(join(repository, 'src/math.ts'), sources.replace('-value', '0 - value'));
+
+    const { status, report } = runCommand(repository, ['changed', 'HEAD']);
+
+    expect(report.error).toBeUndefined();
+    expect(status).toBe(0);
+    expect(report.status).toBe('pass');
+    expect(report.totals.killed).toBe(1);
+  },
+  strykerTimeout,
+);
+
 describe('mutation changed on one tracked file', () => {
   it(
     `reports the whole survivor record of a changed line. ${stryker}`,
