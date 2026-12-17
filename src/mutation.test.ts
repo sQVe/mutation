@@ -93,6 +93,54 @@ const editMath = (root: string) =>
   );
 
 describe('mutate in changed mode', () => {
+  it('rejects a baseline that ran fewer tests for a static survivor', async () => {
+    const current = reportOf({ 'src/math.ts': [mutantAt(3)] });
+    const incomplete = { ...mutantAt(3), static: true, testsCompleted: 0 };
+
+    const previous = {
+      ...reportOf({ 'src/math.ts': [incomplete] }),
+      config: { testRunner: 'vitest' },
+      testFiles: { 'src/math.test.ts': { tests: [{ id: '1', name: 'negates' }] } },
+    };
+
+    const project = await strykerProjectWith({}, [{ report: current }, { report: previous }]);
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('Inconclusive base result');
+    expect(await project.calls()).toHaveLength(2);
+  });
+
+  it('excludes a static collection failure that already happened at the base', async () => {
+    const failure = {
+      ...mutantAt(3, 'RuntimeError'),
+      static: true,
+      statusReason: 'An error occurred outside of a test run: /src/math.test.ts',
+    };
+
+    const report = { ...reportOf({ 'src/math.ts': [failure] }), config: { testRunner: 'vitest' } };
+    const project = await strykerProjectWith({}, [{ report }]);
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    const result = await mutate(changed(), project.root);
+
+    expect(result.report.falseSurvivors).toEqual([]);
+    expect(result.report.status).toBe('nothing');
+    expect(await project.calls()).toHaveLength(2);
+  });
+
+  it('does not call the whole run invalid after removing an old survivor', async () => {
+    const report = reportOf({ 'src/math.ts': [mutantAt(1, 'CompileError'), mutantAt(3)] });
+    const project = await strykerProjectWith({}, [{ report }]);
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    const result = await mutate(changed(), project.root);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.report.totals).toMatchObject({ mutants: 1, invalid: 1 });
+    expect(result.report.survivors).toEqual([]);
+  });
+
   it('refuses preselected test files before either comparison run', async () => {
     const project = await strykerProjectWith({}, undefined, { testFiles: ['src/*.test.ts'] });
 

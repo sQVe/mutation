@@ -2,7 +2,7 @@ import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Mutant, StrykerReport } from './mutationReport.ts';
-import { isSurvivor } from './mutationReport.ts';
+import { falseSurvivorTest, isSurvivor } from './mutationReport.ts';
 import type { FileScope } from './mutationScope.ts';
 import { auditScope, isIgnoredByPatterns, isUnitTestFile } from './mutationScope.ts';
 
@@ -57,16 +57,22 @@ export const siblingScope = (
 const identity = ({ location: { start, end }, mutatorName, replacement }: Mutant) =>
   JSON.stringify([start.line, start.column, end.line, end.column, mutatorName, replacement]);
 
-export const excludeExisting = (current: StrykerReport, base: StrykerReport): string[] => {
+export const excludeExisting = (
+  current: StrykerReport,
+  base: StrykerReport,
+): { report: StrykerReport; existing: string[] } => {
+  const files: StrykerReport['files'] = {};
   const existing: string[] = [];
+  const wasFalse = falseSurvivorTest(base);
+  const isFalse = falseSurvivorTest(current);
 
   for (const [path, file] of Object.entries(current.files)) {
     const previous = new Map(
       (base.files[path]?.mutants ?? []).map((mutant) => [identity(mutant), mutant]),
     );
 
-    file.mutants = file.mutants.filter((mutant) => {
-      if (!isSurvivor(mutant)) {
+    const mutants = file.mutants.filter((mutant) => {
+      if (!isSurvivor(mutant) && !isFalse(mutant)) {
         return true;
       }
 
@@ -83,7 +89,10 @@ export const excludeExisting = (current: StrykerReport, base: StrykerReport): st
       const { line, column } = mutant.location.start;
       const label = `${path}:${line}:${column} ${mutant.mutatorName}`;
 
-      if (!before || !isSurvivor(before)) {
+      const comparable =
+        before !== undefined && (wasFalse(before) ? isFalse(mutant) : isSurvivor(before));
+
+      if (!comparable) {
         throw new Error(`Inconclusive base result for ${label}: ${before?.status ?? 'missing'}`);
       }
 
@@ -91,7 +100,9 @@ export const excludeExisting = (current: StrykerReport, base: StrykerReport): st
 
       return false;
     });
+
+    files[path] = { ...file, mutants };
   }
 
-  return existing;
+  return { report: { ...current, files }, existing };
 };

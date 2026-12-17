@@ -27,6 +27,7 @@ export interface MutationFacts {
   mode: MutationMode;
   // Undefined when Stryker did not run.
   stryker?: StrykerReport | undefined;
+  hadCurrentSurvivors?: boolean;
   sources: Record<string, string>;
   unmutated: string[];
   // Set when the run failed before it produced a report.
@@ -217,7 +218,9 @@ export const withPlannedTests = (report: StrykerReport): StrykerReport => {
 
 // Vitest can report a collection failure explicitly or count fewer completed tests.
 // With related tests, a smaller count alone proves nothing.
-const falseSurvivorTest = (report: StrykerReport | undefined) => {
+export const falseSurvivorTest = (
+  report: StrykerReport | undefined,
+): ((mutant: Mutant) => boolean) => {
   const plannedCount = plannedCountOf(report);
 
   return (mutant: Mutant) => {
@@ -392,7 +395,7 @@ export const buildMutationReport = (
     return { report: { ...report, status: 'nothing' }, exitCode: 0 };
   }
 
-  if (totals.invalid === totals.mutants) {
+  if (totals.invalid === totals.mutants && facts.hadCurrentSurvivors !== true) {
     const error = 'Every mutant failed to compile or run.';
 
     return {

@@ -26,7 +26,10 @@ it('compares by exact replacement regardless of order or current coverage', () =
       ]) {
         const report = reportOf({ [path]: [now, other, killed] });
 
-        const existing = excludeExisting(report, reportOf({ [path]: previous }));
+        const { existing, report: filtered } = excludeExisting(
+          report,
+          reportOf({ [path]: previous }),
+        );
 
         expect(existing).toContain('src/math.ts:1:1 ArithmeticOperator "+"');
         const shared = before === 'Survived' || before === 'NoCoverage';
@@ -37,7 +40,8 @@ it('compares by exact replacement regardless of order or current coverage', () =
 
         const expected = before === 'Killed' ? [now, killed] : [killed];
 
-        expect(report.files[path]?.mutants).toEqual(expected);
+        expect(filtered.files[path]?.mutants).toEqual(expected);
+        expect(report.files[path]?.mutants).toEqual([now, other, killed]);
       }
     }
   }

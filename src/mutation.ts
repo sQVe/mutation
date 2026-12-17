@@ -11,7 +11,7 @@ import type { StrykerConfig } from './mutationConfig.ts';
 import { baseTree, git, readBaseTests } from './mutationGit.ts';
 import { enabledIgnorers, unsupportedIgnorerError } from './mutationIgnorePolicy.ts';
 import { mutationIgnorer } from './mutationIgnorer.ts';
-import { buildMutationReport, isSurvivor } from './mutationReport.ts';
+import { buildMutationReport, falseSurvivorTest, isSurvivor } from './mutationReport.ts';
 import type { MutationOutcome, StrykerReport } from './mutationReport.ts';
 import { runStrykerReport } from './mutationRun.ts';
 import type { InstrumentedMutants, StrykerRun } from './mutationRun.ts';
@@ -207,21 +207,27 @@ const compareTests = (
   stryker: StrykerReport,
   comparison: { base: string; tests: string[] },
 ) => {
-  const hasSurvivors = Object.values(stryker.files).some((file) => file.mutants.some(isSurvivor));
+  const isFalse = falseSurvivorTest(stryker);
+
+  const hasSurvivors = Object.values(stryker.files).some((file) =>
+    file.mutants.some((mutant) => isSurvivor(mutant) || isFalse(mutant)),
+  );
 
   if (!hasSurvivors) {
-    return;
+    return { stryker };
   }
 
   const root = request.root;
   const baseTests = readBaseTests(root, comparison.base, comparison.tests);
   const previous = runStrykerReport({ ...request, comparison: baseTests });
 
-  const existing = excludeExisting(stryker, withScopePaths(previous, request.scopes));
+  const { report, existing } = excludeExisting(stryker, withScopePaths(previous, request.scopes));
 
   for (const label of existing) {
     process.stderr.write(`Pre-existing survivor: ${label}\n`);
   }
+
+  return { stryker: report, hadCurrentSurvivors: true };
 };
 
 export const mutate = async (
@@ -289,13 +295,11 @@ export const mutate = async (
     reportedPaths,
   );
 
-  if (comparison && stryker) {
-    compareTests(request, stryker, comparison);
-  }
+  const compared = comparison && stryker ? compareTests(request, stryker, comparison) : { stryker };
 
   return buildMutationReport({
     mode: command.mode,
-    ...(stryker === undefined ? {} : { stryker }),
+    ...compared,
     sources,
     unmutated: [...unmutated, ...unreported].toSorted(),
   });
