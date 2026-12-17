@@ -1,5 +1,23 @@
 # @sqve/mutation
 
+## 0.4.0
+
+### Minor Changes
+
+- [#43](https://github.com/sQVe/mutation/pull/43)
+  [`0212f8f`](https://github.com/sQVe/mutation/commit/0212f8fb23d74b135768a42d50c78d74b2040cb2)
+  Thanks [@sQVe](https://github.com/sQVe)! - Report newly surviving mutants after changes to
+  same-name sibling tests. All Stryker peers now require `^10.1.1`, including the optional Vitest
+  runner when installed. Comparisons exit 1 if the old tests cannot run with current fixtures or if
+  the project sets `inPlace: true`, `buildCommand`, legacy `files` or explicit `testFiles`.
+
+### Patch Changes
+
+- [#38](https://github.com/sQVe/mutation/pull/38)
+  [`7b93b60`](https://github.com/sQVe/mutation/commit/7b93b60fa781bf445f196b1b7b211ba9f4592029)
+  Thanks [@sQVe](https://github.com/sQVe)! - Report a missing option value when a value-taking
+  option is followed by another recognized switch.
+
 ## 0.3.0
 
 ### Minor Changes
