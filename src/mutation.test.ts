@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -207,13 +208,26 @@ describe('mutate in changed mode', () => {
     );
   });
 
+  it('keeps the original base tree if the ref disappears while instrumenting', async () => {
+    const project = await strykerProjectWith();
+    const cwd = project.root;
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    execFileSync('git', ['branch', 'moving'], { cwd });
+    const result = mutate(changed({ base: 'moving' }), cwd);
+    execFileSync('git', ['branch', '-d', 'moving'], { cwd });
+
+    await expect(result).resolves.toMatchObject({ exitCode: 0, report: { status: 'nothing' } });
+    expect(await project.calls()).toHaveLength(2);
+  });
+
   it('leaves explicit revision ranges on the production path', async () => {
     const project = await strykerProjectWith();
 
     await project.write({ 'src/math.test.ts': 'changed' });
     await commitAll(project.root);
 
-    for (const base of ['HEAD^!', 'HEAD~1..HEAD', 'HEAD~1...HEAD']) {
+    for (const base of ['HEAD^-', 'HEAD^-1', 'HEAD^@', 'HEAD^!', 'HEAD~1..HEAD', 'HEAD~1...HEAD']) {
       const result = await mutate(changed({ base }), project.root);
       expect(result.report.status).toBe('nothing');
     }

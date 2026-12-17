@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
 
 import { commitAll, createStrykerProject, mutantAt, reportOf } from '../tests/strykerProject.ts';
+import { readBaseTests } from './mutationGit.ts';
 import type { MutantStatus } from './mutationReport.ts';
-import { excludeExisting, readBaseTests, siblingScope } from './siblingTests.ts';
+import { excludeExisting, siblingScope } from './siblingTests.ts';
 
 const path = 'src/math.ts';
 
@@ -89,7 +90,7 @@ it('selects only unique eligible siblings and warns for missing or ambiguous one
   const paths = [...tests, 'src/ignored.test.ts', 'src/view.spec.ts', 'README.md'];
   const result = siblingScope(project.root, paths, () => true, ['src/ignored.test.ts']);
 
-  expect(result.tests).toEqual(tests);
+  expect(result.tests).toEqual(['src/view.test.tsx', 'src/foo.test.ts/a.test.ts']);
   expect(result.scopes).toEqual([{ path: 'src/foo.test.ts/a.ts' }, { path: 'src/view.tsx' }]);
 
   expect(errors.mock.calls.map(([text]) => text)).toEqual([
@@ -135,4 +136,18 @@ it('requires a result for each surviving file even if a different file has the s
   );
 
   expect(report.files[path]?.mutants).toEqual([mutantAt(1)]);
+});
+
+it('skips non-file siblings and tests under a replaced directory', async () => {
+  const project = await createStrykerProject(onTestFinished, {
+    'src/old': '',
+    'src/folder.ts/index.ts': '',
+  });
+
+  await symlink('old', join(project.root, 'src/link.ts'));
+
+  const tests = ['src/old/math.test.ts', 'src/folder.test.ts', 'src/link.test.ts'];
+  const result = siblingScope(project.root, tests, () => true, []);
+
+  expect(result).toEqual({ scopes: [], tests: [] });
 });

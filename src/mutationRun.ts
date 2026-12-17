@@ -28,7 +28,8 @@ import { mergeStrykerReports, strykerReportSchema, withPlannedTests } from './mu
 import type { Mutant, MutationMode, StrykerReport } from './mutationReport.ts';
 import { groupByFolder, mutatePatterns, unitTestFiles } from './mutationScope.ts';
 import type { FileScope } from './mutationScope.ts';
-import type { BaseTests } from './siblingTests.ts';
+
+export type BaseTests = Map<string, string | null>;
 
 export type InstrumentedMutants = readonly {
   mutatorName: string;

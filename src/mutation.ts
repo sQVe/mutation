@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { Command } from './commandParser.ts';
 import { configSchema, withSharedDefaults } from './mutationConfig.ts';
 import type { StrykerConfig } from './mutationConfig.ts';
+import { baseTree, git, readBaseTests } from './mutationGit.ts';
 import { enabledIgnorers, unsupportedIgnorerError } from './mutationIgnorePolicy.ts';
 import { mutationIgnorer } from './mutationIgnorer.ts';
 import { buildMutationReport, isSurvivor } from './mutationReport.ts';
@@ -27,7 +28,7 @@ import {
   unreportedFiles,
 } from './mutationScope.ts';
 import type { FileScope } from './mutationScope.ts';
-import { excludeExisting, git, readBaseTests, siblingScope } from './siblingTests.ts';
+import { excludeExisting, siblingScope } from './siblingTests.ts';
 
 const readConfig = (path: string): StrykerConfig => {
   const parsed = configSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
@@ -51,13 +52,14 @@ const changedFiles = (
   isProduction: (path: string) => boolean,
   config: StrykerConfig,
 ) => {
-  const diff = git(root, ...changedLinesDiffArguments(base));
+  const tree = baseTree(root, base);
+  const diff = git(root, ...changedLinesDiffArguments(tree ?? base));
   const untrackedOutput = git(root, 'ls-files', '-z', '--others', '--exclude-standard');
   const untracked = untrackedOutput.split('\0').filter((path) => path !== '');
 
   const scopes = changedScope(diff, untracked, isProduction);
 
-  if (scopes.length > 0 || base.includes('..') || base.endsWith('^!')) {
+  if (scopes.length > 0 || tree === undefined) {
     return { scopes };
   }
 
@@ -68,7 +70,7 @@ const changedFiles = (
     '--no-renames',
     '-z',
     '--end-of-options',
-    base,
+    tree,
     '--',
   );
 
@@ -96,7 +98,7 @@ const changedFiles = (
     throw new Error('Test comparisons cannot replace a configured buildCommand.');
   }
 
-  return { scopes: siblings.scopes, comparison: { base, tests: siblings.tests } };
+  return { scopes: siblings.scopes, comparison: { base: tree, tests: siblings.tests } };
 };
 
 const auditFiles = (

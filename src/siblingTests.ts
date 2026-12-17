@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -7,10 +6,17 @@ import { isSurvivor } from './mutationReport.ts';
 import type { FileScope } from './mutationScope.ts';
 import { auditScope, isIgnoredByPatterns, isUnitTestFile } from './mutationScope.ts';
 
-export type BaseTests = Map<string, string | null>;
+const isRegularFile = (path: string) => {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOTDIR') {
+      return false;
+    }
 
-export const git = (cwd: string, ...args: string[]): string =>
-  execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: Number.POSITIVE_INFINITY });
+    throw error;
+  }
+};
 
 export const siblingScope = (
   root: string,
@@ -18,16 +24,19 @@ export const siblingScope = (
   isProduction: (path: string) => boolean,
   ignored: string[],
 ): { scopes: FileScope[]; tests: string[] } => {
-  const tests = paths.filter((path) => isUnitTestFile(path) && !isIgnoredByPatterns(path, ignored));
+  const tests: string[] = [];
+
+  const changed = paths.filter(
+    (path) => isUnitTestFile(path) && !isIgnoredByPatterns(path, ignored),
+  );
+
   const targets = new Set<string>();
 
-  for (const test of tests) {
+  for (const test of changed) {
     const stem = test.replace(/\.test\.tsx?$/, '');
 
     const candidates = [`${stem}.ts`, `${stem}.tsx`].filter(
-      (path) =>
-        isProduction(path) &&
-        lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile() === true,
+      (path) => isProduction(path) && isRegularFile(join(root, path)),
     );
 
     const [target] = candidates;
@@ -39,42 +48,10 @@ export const siblingScope = (
     }
 
     targets.add(target);
+    tests.push(test);
   }
 
   return { scopes: auditScope([...targets], isProduction), tests };
-};
-
-export const readBaseTests = (root: string, base: string, tests: string[]): BaseTests => {
-  const contents: BaseTests = new Map(tests.map((test) => [test, null]));
-
-  const tree = git(
-    root,
-    '--literal-pathspecs',
-    'ls-tree',
-    '-rz',
-    '--end-of-options',
-    base,
-    '--',
-    ...tests,
-  );
-
-  for (const entry of tree.split('\0')) {
-    if (!entry) {
-      continue;
-    }
-
-    const separator = entry.indexOf('\t');
-    const path = entry.slice(separator + 1);
-    const [mode, , object] = entry.slice(0, separator).split(' ');
-
-    if (!contents.has(path) || mode?.startsWith('100') !== true || object === undefined) {
-      throw new Error(`Expected a regular test file at ${path}`);
-    }
-
-    contents.set(path, git(root, 'cat-file', 'blob', object));
-  }
-
-  return contents;
 };
 
 const identity = ({ location: { start, end }, mutatorName, replacement }: Mutant) =>
