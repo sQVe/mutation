@@ -268,19 +268,19 @@ and set `noCoverage` and `falseSurvived` to `0`.
   report with `mode` `null` have no such field.
 - `mode` is `null` when the command line named none.
 - `status` is `pass`, `survivors`, `nothing`, or `error`. `nothing` means no production line or no
-  mutant was in scope.
+  mutant remained in scope after excluding pre-existing survivors.
 - Survivors are `Survived` and `NoCoverage` mutants. `covered` is false for `NoCoverage`. Lines and
   columns count from 1, and the end column is exclusive.
-- `totals.invalid` counts `CompileError` and `RuntimeError` mutants. When every mutant is invalid,
-  the status is `error`.
-- A false survivor is a static mutant that the Vitest runner reports as `Survived` although fewer
-  tests completed than planned. The planned count is the number of tests in `coveredBy` when the
-  report's `config.ignoreStatic` is true. Otherwise it is every test in the report. The mutant may
-  have made a test file throw while Vitest loaded it, or it may have made a test skip itself, such
-  as with `it.skipIf`. Stryker's report does not tell the two apart. `falseSurvivors` lists them in
-  the shape of `survivors`. They are not in `survivors` or `totals.survived`, but they change the
-  status like survivors: `survivors`, and exit code 0 in either mode. Check each one by hand. The
-  Bun runner scores a load failure as `Killed`, so it has none.
+- `totals.invalid` counts compile and runtime errors except the Vitest load failures below. When
+  every mutant is invalid, the status is `error`.
+- A false survivor is a static mutant that causes a Vitest test file to fail during collection or
+  survives with fewer completed tests than planned. The planned count is the number of tests in
+  `coveredBy` when the report's `config.ignoreStatic` is true. Otherwise it is every test in the
+  report. The mutant may have made a test file throw while Vitest loaded it, or it may have made a
+  test skip itself, such as with `it.skipIf`. `falseSurvivors` lists them in the shape of
+  `survivors`. They are not in `survivors` or `totals.survived`, but they change the status like
+  survivors: `survivors`, and exit code 0 in either mode. Check each one by hand. The Bun runner
+  scores a load failure as `Killed`, so it has none.
 
 ## Report command
 

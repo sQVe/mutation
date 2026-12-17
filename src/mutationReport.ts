@@ -53,6 +53,7 @@ const completedTestCount = z
 const mutantSchema = z.looseObject({
   mutatorName: z.string(),
   replacement: z.string(),
+  statusReason: z.optional(z.string()),
   status: z.enum(mutantStatuses, {
     error: ({ input }) => `unknown mutant status ${JSON.stringify(input)}`,
   }),
@@ -214,23 +215,29 @@ export const withPlannedTests = (report: StrykerReport): StrykerReport => {
   return report;
 };
 
-// A static mutant that completes fewer tests than planned may have made a test file throw while
-// Vitest loaded it, yet Stryker reports it as Survived. It may also have made a test skip itself.
-// Stryker's report cannot tell the two apart, so these mutants are listed apart but fail the status
-// like survivors. The Bun runner scores a load failure as Killed. With `vitest.related` on, a
-// mutant runs only its related tests, so a smaller count proves nothing.
+// Vitest can report a collection failure explicitly or count fewer completed tests.
+// With related tests, a smaller count alone proves nothing.
 const falseSurvivorTest = (report: StrykerReport | undefined) => {
   const plannedCount = plannedCountOf(report);
 
-  const canDetectLoadFailure =
-    report?.config?.testRunner === 'vitest' && report.config.vitest?.related !== true;
-
   return (mutant: Mutant) => {
-    const isStaticSurvivor = mutant.static === true && mutant.status === 'Survived';
-    const planned = mutant.plannedTests ?? plannedCount(mutant);
-    const completedFewer = mutant.testsCompleted !== undefined && mutant.testsCompleted < planned;
+    if (report?.config?.testRunner !== 'vitest' || mutant.static !== true) {
+      return false;
+    }
 
-    return canDetectLoadFailure && isStaticSurvivor && completedFewer;
+    if (mutant.status === 'RuntimeError') {
+      return /^An error occurred outside of a test run: (?:\/|[A-Za-z]:[\\/])/.test(
+        mutant.statusReason ?? '',
+      );
+    }
+
+    if (report.config.vitest?.related === true || mutant.status !== 'Survived') {
+      return false;
+    }
+
+    const planned = mutant.plannedTests ?? plannedCount(mutant);
+
+    return mutant.testsCompleted !== undefined && mutant.testsCompleted < planned;
   };
 };
 
@@ -305,15 +312,17 @@ const testsWithNoUniqueKillOf = (
 };
 
 const totalsOf = (mutants: Mutant[], isFalseSurvivor: (mutant: Mutant) => boolean): Totals => {
-  const count = (...statuses: MutantStatus[]) =>
-    mutants.filter(({ status }) => statuses.includes(status)).length;
+  const scored = mutants.filter((mutant) => !isFalseSurvivor(mutant));
 
-  const falseSurvived = mutants.filter(isFalseSurvivor).length;
+  const count = (...statuses: MutantStatus[]) =>
+    scored.filter(({ status }) => statuses.includes(status)).length;
+
+  const falseSurvived = mutants.length - scored.length;
 
   return {
     mutants: mutants.filter(({ status }) => status !== 'Ignored').length,
     killed: count('Killed'),
-    survived: count('Survived') - falseSurvived,
+    survived: count('Survived'),
     noCoverage: count('NoCoverage'),
     timeout: count('Timeout'),
     invalid: count('CompileError', 'RuntimeError'),
@@ -345,12 +354,12 @@ export const buildMutationReport = (
     files
       .flatMap(([file, { mutants: fileMutants }]) =>
         fileMutants
-          .filter((mutant) => isSurvivor(mutant) && keep(mutant))
+          .filter(keep)
           .map((mutant) => survivorOf(file, mutant, facts.sources[file] ?? '')),
       )
       .toSorted(bySurvivorPosition);
 
-  const survivors = survivorsWhere((mutant) => !isFalseSurvivor(mutant));
+  const survivors = survivorsWhere((mutant) => isSurvivor(mutant) && !isFalseSurvivor(mutant));
   const falseSurvivors = survivorsWhere(isFalseSurvivor);
 
   const report = {

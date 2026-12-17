@@ -267,6 +267,24 @@ const withTestCount = (facts: MutationFacts, count: number): MutationFacts => ({
 });
 
 describe('buildMutationReport with false survivors', () => {
+  it('separates a Vitest collection failure from other runtime errors', () => {
+    const failure = mutant({
+      static: true,
+      status: 'RuntimeError',
+      statusReason: 'An error occurred outside of a test run: /sandbox/a.test.ts: bad limit',
+    });
+
+    const error = mutant({ static: true, status: 'RuntimeError', statusReason: 'worker crashed' });
+    const facts = withTestCount(factsOf({ 'src/a.ts': [failure, error] }), 1);
+
+    const { report } = buildMutationReport(facts);
+
+    expect(report.status).toBe('survivors');
+    expect(report.totals).toMatchObject({ invalid: 1, survived: 0, falseSurvived: 1 });
+    expect(report.falseSurvivors).toHaveLength(1);
+    expect(report.survivors).toEqual([]);
+  });
+
   it('lists a static survivor that ran fewer tests than the report holds apart', () => {
     const facts = withTestCount(
       factsOf({ 'src/a.ts': [mutant({ static: true, testsCompleted: 0 })] }),
