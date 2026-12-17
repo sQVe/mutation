@@ -13,6 +13,7 @@ export interface StrykerResponse {
   rawReport?: string;
   // Loads the generated Vitest config the way Vitest would and records the result.
   loadVitestConfig?: boolean;
+  emptySuite?: boolean;
   // Changes the temporary folder that Stryker sees, the way a killed test may:
   // - open leaves a folder in it, and locked leaves one that holds a subfolder without permissions;
   // - removed deletes the temporary folder itself;
@@ -131,7 +132,9 @@ if (response.loadVitestConfig) {
 
 appendFileSync('stryker-calls.jsonl', JSON.stringify(call) + '\\n');
 
-if (response.rawReport !== undefined) {
+if (response.emptySuite) {
+  writeFileSync(config.jsonReporter.fileName + '.empty', '');
+} else if (response.rawReport !== undefined) {
   writeFileSync(config.jsonReporter.fileName, response.rawReport);
 } else if (response.report !== undefined) {
   writeFileSync(config.jsonReporter.fileName, JSON.stringify(response.report));

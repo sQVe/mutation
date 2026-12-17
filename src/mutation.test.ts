@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { commitAll, createStrykerProject, mutantAt, reportOf } from '../tests/strykerProject.ts';
 import type { StrykerResponse } from '../tests/strykerProject.ts';
@@ -142,6 +142,9 @@ describe('mutate in changed mode', () => {
     expect(result.report.status).toBe('survivors');
     expect(calls.map(({ config }) => config.mutate)).toEqual([[path], [path]]);
     expect(calls.map(({ config }) => config['incremental'])).toEqual([false, false]);
+    expect(calls.map(({ config }) => config['inPlace'])).toEqual([false, false]);
+    expect(calls[0]?.config['buildCommand']).toBeUndefined();
+    expect(calls[1]?.config['buildCommand']).toMatch(/^node .+base\.cjs$/);
   });
 
   it('keeps production lines scoped when a test changes too', async () => {
@@ -169,6 +172,76 @@ describe('mutate in changed mode', () => {
     const { report } = await mutate(changed(), project.root);
 
     expect(report.status).toBe('nothing');
+    expect(await project.calls()).toEqual([]);
+  });
+
+  it('does not request a baseline when the current tests kill every mutant', async () => {
+    const report = reportOf({ 'src/math.ts': [mutantAt(3, 'Killed')] });
+    const project = await strykerProjectWith({}, [{ report }, { status: 1 }]);
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    const result = await mutate(changed(), project.root);
+
+    expect(result.report.status).toBe('pass');
+    expect(await project.calls()).toHaveLength(1);
+  });
+
+  it('checks a shared survivor even when the other file and mutant were killed', async () => {
+    const killed = mutantAt(1, 'Killed');
+    const report = reportOf({ 'src/math.ts': [killed, mutantAt(3)], 'src/label.ts': [killed] });
+    const project = await strykerProjectWith({ 'src/label.ts': label }, [{ report }]);
+    const errors = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+
+    onTestFinished(() => {
+      errors.mockRestore();
+    });
+
+    await project.write({ 'src/math.test.ts': 'changed', 'src/label.test.ts': 'new' });
+    const result = await mutate(changed(), project.root);
+
+    expect(result.report.status).toBe('pass');
+    expect(result.report.totals).toMatchObject({ killed: 2, mutants: 2 });
+
+    expect(errors).toHaveBeenCalledWith(
+      'Pre-existing survivor: src/math.ts:3:1 ArithmeticOperator "-"\n',
+    );
+  });
+
+  it('leaves explicit revision ranges on the production path', async () => {
+    const project = await strykerProjectWith();
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    await commitAll(project.root);
+
+    for (const base of ['HEAD^!', 'HEAD~1..HEAD', 'HEAD~1...HEAD']) {
+      const result = await mutate(changed({ base }), project.root);
+      expect(result.report.status).toBe('nothing');
+    }
+
+    expect(await project.calls()).toEqual([]);
+  });
+
+  it('skips ignored sibling tests before checking comparison settings', async () => {
+    const project = await strykerProjectWith({}, undefined, {
+      ignorePatterns: ['src/math.test.ts'],
+      inPlace: true,
+    });
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+    const result = await mutate(changed(), project.root);
+
+    expect(result.report.status).toBe('nothing');
+    expect(await project.calls()).toEqual([]);
+  });
+
+  it('refuses explicit Bun test files before starting comparisons', async () => {
+    const project = await strykerProjectWith({}, undefined, {
+      bun: { testFiles: ['src/math.test.ts'] },
+    });
+
+    await project.write({ 'src/math.test.ts': 'changed' });
+
+    await expect(mutate(changed(), project.root)).rejects.toThrow('testFiles');
     expect(await project.calls()).toEqual([]);
   });
 

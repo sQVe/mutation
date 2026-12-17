@@ -159,6 +159,53 @@ const recordStderr = (): string[] => {
 };
 
 describe('runStrykerReport', () => {
+  it('reports the instrumented locations as uncovered for a confirmed empty suite', async () => {
+    const project = await createStrykerProject(onTestFinished, {}, [{ emptySuite: true }]);
+    const covered = mutantAt(1);
+    const ignored = mutantAt(2, 'Ignored');
+
+    const result = runStrykerReport(
+      runOf(project.root, {
+        comparison: 'current',
+        mutantsOf: new Map([['src/a.ts', [covered, ignored]]]),
+      }),
+    );
+
+    expect(result.files['src/a.ts']?.mutants).toEqual([
+      {
+        mutatorName: 'ArithmeticOperator',
+        replacement: '-',
+        status: 'NoCoverage',
+        location: { start: { line: 2, column: 2 }, end: { line: 2, column: 6 } },
+      },
+    ]);
+  });
+
+  it('uses the original folder test list only for the baseline', async () => {
+    const project = await createStrykerProject(onTestFinished, {
+      'src/a.ts': '',
+      'src/new.test.ts': '',
+      'src/stable.test.ts': '',
+    });
+
+    const comparison = new Map([
+      ['src/old.test.ts', 'original'],
+      ['src/new.test.ts', null],
+      ['other/notHere.test.ts', 'outside'],
+    ]);
+
+    runStrykerReport(runOf(project.root, { sameFolderTests: true, comparison: 'current' }));
+    runStrykerReport(runOf(project.root, { sameFolderTests: true, comparison }));
+    const [current, base] = await project.calls();
+
+    expect(current?.config.bun?.testFiles).toEqual(['src/new.test.ts', 'src/stable.test.ts']);
+    expect(base?.config.bun?.testFiles).toEqual(['src/old.test.ts', 'src/stable.test.ts']);
+    expect(current?.config['buildCommand']).toBeUndefined();
+    expect(base?.config['buildCommand']).toMatch(/^node .+base\.cjs$/);
+    expect(base?.config['allowEmpty']).toBe(true);
+    expect(base?.config['reporters']).toContain('mutationEmptySuite');
+  });
+
   it('returns the report that Stryker wrote', async () => {
     const report = reportOf({ 'src/a.ts': [mutantAt(1, 'Killed'), mutantAt(2)] });
     const project = await createStrykerProject(onTestFinished, {}, [{ report }]);

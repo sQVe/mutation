@@ -285,6 +285,27 @@ describe('buildMutationReport with false survivors', () => {
     expect(report.survivors).toEqual([]);
   });
 
+  it('recognizes Windows collection paths and leaves unrelated diagnostics invalid', () => {
+    const prefix = 'An error occurred outside of a test run: ';
+
+    const reasons = [
+      prefix + 'C:\\src\\math.test.ts: failed',
+      'other ' + prefix + '/a.ts: failed',
+      prefix + 'C:relative',
+    ];
+
+    const errors = reasons.map((statusReason) =>
+      mutant({ status: 'RuntimeError', static: true, statusReason }),
+    );
+
+    const facts = withTestCount(factsOf({ 'src/math.ts': errors }), 1);
+
+    expect(buildMutationReport(facts).report.totals).toMatchObject({
+      falseSurvived: 1,
+      invalid: 2,
+    });
+  });
+
   it('lists a static survivor that ran fewer tests than the report holds apart', () => {
     const facts = withTestCount(
       factsOf({ 'src/a.ts': [mutant({ static: true, testsCompleted: 0 })] }),
