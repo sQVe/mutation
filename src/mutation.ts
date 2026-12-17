@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { Command } from './commandParser.ts';
 import { configSchema, withSharedDefaults } from './mutationConfig.ts';
 import type { StrykerConfig } from './mutationConfig.ts';
-import { baseTree, git, readBaseTests } from './mutationGit.ts';
+import { resolveRevision, git, readBaseTests } from './mutationGit.ts';
 import { enabledIgnorers, unsupportedIgnorerError } from './mutationIgnorePolicy.ts';
 import { mutationIgnorer } from './mutationIgnorer.ts';
 import { buildMutationReport, falseSurvivorTest, isSurvivor } from './mutationReport.ts';
@@ -52,14 +52,14 @@ const changedFiles = (
   isProduction: (path: string) => boolean,
   config: StrykerConfig,
 ) => {
-  const tree = baseTree(root, base);
-  const diff = git(root, ...changedLinesDiffArguments(tree ?? base));
+  const revision = resolveRevision(root, base);
+  const diff = git(root, ...changedLinesDiffArguments(revision ?? base));
   const untrackedOutput = git(root, 'ls-files', '-z', '--others', '--exclude-standard');
   const untracked = untrackedOutput.split('\0').filter((path) => path !== '');
 
   const scopes = changedScope(diff, untracked, isProduction);
 
-  if (scopes.length > 0 || tree === undefined) {
+  if (scopes.length > 0 || revision === undefined) {
     return { scopes };
   }
 
@@ -70,7 +70,7 @@ const changedFiles = (
     '--no-renames',
     '-z',
     '--end-of-options',
-    tree,
+    revision,
     '--',
   );
 
@@ -86,7 +86,7 @@ const changedFiles = (
     return { scopes };
   }
 
-  return { scopes: siblings.scopes, comparison: { base: tree, tests: siblings.tests } };
+  return { scopes: siblings.scopes, comparison: { base: revision, tests: siblings.tests } };
 };
 
 const auditFiles = (

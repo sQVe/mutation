@@ -5,10 +5,10 @@ import type { BaseTests } from './mutationRun.ts';
 export const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: Number.POSITIVE_INFINITY });
 
-export const baseTree = (cwd: string, revision: string): string | undefined => {
+export const resolveRevision = (cwd: string, revision: string): string | undefined => {
   const result = spawnSync(
     'git',
-    ['rev-parse', '--verify', '--quiet', '--end-of-options', `${revision}^{tree}`],
+    ['rev-parse', '--verify', '--quiet', '--end-of-options', revision],
     { cwd, encoding: 'utf8' },
   );
 

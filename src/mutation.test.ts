@@ -265,6 +265,21 @@ describe('mutate in changed mode', () => {
     );
   });
 
+  it('compares against a commit selected by its message', async () => {
+    const path = 'src/math.ts';
+
+    const project = await strykerProjectWith({}, [
+      { report: reportOf({ [path]: [mutantAt(3)] }) },
+      { report: reportOf({ [path]: [mutantAt(3, 'Killed')] }) },
+    ]);
+
+    await project.write({ 'src/math.test.ts': 'weaker' });
+    const result = await mutate(changed({ base: ':/base' }), project.root);
+
+    expect(result.report.status).toBe('survivors');
+    expect(result.report.survivors).toHaveLength(1);
+  });
+
   it('keeps the original base tree if the ref disappears while instrumenting', async () => {
     const project = await strykerProjectWith();
     const cwd = project.root;
