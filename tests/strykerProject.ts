@@ -30,6 +30,7 @@ interface ReceivedConfig {
 }
 
 export interface StrykerCall {
+  overlay?: unknown;
   configPath: string;
   cwd: string;
   config: ReceivedConfig;
@@ -117,6 +118,12 @@ if (response.leaveTemporaryFolder === 'removed') {
 
 if (process.argv[2] !== 'run') {
   process.exit(64);
+}
+
+const manifest = join(dirname(process.argv[3]), 'base.json');
+
+if (existsSync(manifest)) {
+  call.overlay = JSON.parse(readFileSync(manifest, 'utf8'));
 }
 
 if (response.loadVitestConfig) {

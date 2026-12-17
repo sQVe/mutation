@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-interface TestOverlay {
-  root: string;
-  parent: string;
-  folders: string[];
-  tests: [string, string | null][];
-}
+import { z } from 'zod';
+
+const overlaySchema = z.strictObject({
+  root: z.string(),
+  parent: z.string(),
+  folders: z.array(z.string()),
+  tests: z.array(z.tuple([z.string(), z.nullable(z.string())])),
+});
+
+type TestOverlay = z.infer<typeof overlaySchema>;
 
 const checkedPath = (sandbox: string, file: string) => {
   const target = resolve(sandbox, file);
@@ -31,14 +35,22 @@ const checkedPath = (sandbox: string, file: string) => {
   return target;
 };
 
-export const overlayScript = (overlay: TestOverlay): string => {
-  const moduleUrl = JSON.stringify(import.meta.url);
-  const data = JSON.stringify(overlay);
+// Stryker splits the command on spaces without invoking a shell.
+const escapeSpaces = (path: string) => path.replaceAll(' ', '\\ ');
 
-  return `import(${moduleUrl}).then(({applyTestOverlay}) => applyTestOverlay(process.cwd(), ${data}));`;
+export const prepareOverlay = (directory: string, overlay: TestOverlay): string => {
+  const manifest = join(directory, 'base.json');
+
+  writeFileSync(manifest, JSON.stringify(overlay), { flag: 'wx', mode: 0o600 });
+
+  const runner = escapeSpaces(import.meta.filename);
+  const argument = escapeSpaces(manifest);
+
+  return `node ${runner} ${argument}`;
 };
 
-export const applyTestOverlay = (directory: string, overlay: TestOverlay): void => {
+export const applyTestOverlay = (directory: string, input: unknown): void => {
+  const overlay = overlaySchema.parse(input);
   const sandbox = realpathSync(directory);
 
   if (
@@ -71,3 +83,10 @@ export const applyTestOverlay = (directory: string, overlay: TestOverlay): void 
     }
   }
 };
+
+if (import.meta.main) {
+  const manifest = z.string().parse(process.argv[2]);
+  const data = readFileSync(manifest, 'utf8');
+
+  applyTestOverlay(process.cwd(), JSON.parse(data));
+}

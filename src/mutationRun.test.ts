@@ -228,7 +228,8 @@ describe('runStrykerReport', () => {
     expect(current?.config.bun?.testFiles).toEqual(['src/new.test.ts', 'src/stable.test.ts']);
     expect(base?.config.bun?.testFiles).toEqual(['src/old.test.ts', 'src/stable.test.ts']);
     expect(current?.config['buildCommand']).toBeUndefined();
-    expect(base?.config['buildCommand']).toMatch(/^node .+base\.cjs$/);
+    expect(base?.config['buildCommand']).toMatch(/^node .+testOverlay\.(?:ts|js) .+base\.json$/);
+    expect(base?.overlay).toMatchObject({ root: project.root, tests: [...comparison] });
     expect(base?.config['allowEmpty']).toBe(true);
     expect(base?.config['reporters']).toContain('mutationEmptySuite');
   });

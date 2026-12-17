@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -12,7 +13,7 @@ import { join } from 'node:path';
 
 import { expect, it, onTestFinished } from 'vitest';
 
-import { applyTestOverlay } from './testOverlay.ts';
+import { applyTestOverlay, prepareOverlay } from './testOverlay.ts';
 
 const fixture = () => {
   const root = mkdtempSync(join(tmpdir(), 'mutation-overlay-'));
@@ -37,7 +38,13 @@ it('rejects links at any component before changing a test or its target', () => 
   symlinkSync(root, join(sandbox, 'linked'), 'dir');
   symlinkSync(outside, join(sandbox, 'target.test.ts'));
 
-  for (const file of ['linked/math.test.ts', 'target.test.ts', '../../math.test.ts', outside]) {
+  for (const file of [
+    'linked/math.test.ts',
+    'target.test.ts',
+    '../../math.test.ts',
+    outside,
+    '.',
+  ]) {
     for (const contents of ['old', null]) {
       expect(() => {
         applyTestOverlay(sandbox, {
@@ -86,10 +93,88 @@ it('restores a test in place of a directory and removes only new tests', () => {
     tests: [
       ['math.test.ts', 'base'],
       ['new.test.ts', null],
+      ['missing.test.ts', null],
     ],
   });
 
   expect(readFileSync(replaced, 'utf8')).toBe('base');
   expect(existsSync(added)).toBe(false);
+  expect(existsSync(join(sandbox, 'missing.test.ts'))).toBe(false);
   expect(readFileSync(outside, 'utf8')).toBe('original');
+});
+
+it('rejects the project root and unrelated folders inside the temporary directory', () => {
+  const { root, parent, sandbox } = fixture();
+  const unrelated = join(parent, 'other');
+
+  mkdirSync(unrelated);
+
+  for (const directory of [sandbox, unrelated]) {
+    const project = directory === sandbox ? sandbox : root;
+
+    expect(() => {
+      applyTestOverlay(directory, { root: project, parent, folders: ['.'], tests: [] });
+    }).toThrow('Expected a disposable');
+
+    expect(readdirSync(directory)).toEqual([]);
+  }
+});
+
+it('writes an empty Bun module beside the missing test', () => {
+  const { root, parent, sandbox } = fixture();
+  const folder = join(sandbox, 'src');
+
+  mkdirSync(folder);
+  applyTestOverlay(sandbox, { root, parent, folders: ['src'], tests: [] });
+
+  const files = readdirSync(folder);
+
+  expect(files).toEqual([expect.stringMatching(/\.test\.ts$/u)]);
+  expect(readFileSync(join(folder, files[0] ?? ''), 'utf8')).toBe('export {};');
+});
+
+it('keeps test contents in a separate manifest and refuses to replace it', () => {
+  const { root, parent, sandbox } = fixture();
+  const directory = join(root, "runner's files");
+  const manifest = join(directory, 'base.json');
+  const contents = 'const text = "quoted"\n';
+
+  mkdirSync(directory);
+
+  const command = prepareOverlay(directory, {
+    root,
+    parent,
+    folders: [],
+    tests: [['math.test.ts', contents]],
+  });
+
+  expect(command).toContain("runner's\\ files");
+  expect(command).not.toContain(contents);
+
+  expect(() => prepareOverlay(directory, { root, parent, folders: [], tests: [] })).toThrow(
+    'EEXIST',
+  );
+
+  const data = readFileSync(manifest, 'utf8');
+
+  applyTestOverlay(sandbox, JSON.parse(data));
+
+  expect(readFileSync(join(sandbox, 'math.test.ts'), 'utf8')).toBe(contents);
+});
+
+it('rejects invalid manifest entries before changing any files', () => {
+  const { root, parent, sandbox } = fixture();
+
+  const data = JSON.stringify({
+    root,
+    parent,
+    folders: [],
+    tests: [['safe.test.ts', 'original'], ['incomplete.test.ts']],
+  });
+
+  expect(() => {
+    applyTestOverlay(sandbox, JSON.parse(data));
+  }).toThrow('tests');
+
+  expect(readdirSync(sandbox)).toEqual([]);
 });

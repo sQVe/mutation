@@ -29,7 +29,7 @@ import { mergeStrykerReports, strykerReportSchema, withPlannedTests } from './mu
 import type { Mutant, MutationMode, StrykerReport } from './mutationReport.ts';
 import { groupByFolder, mutatePatterns, unitTestFiles } from './mutationScope.ts';
 import type { FileScope } from './mutationScope.ts';
-import { overlayScript } from './testOverlay.ts';
+import { prepareOverlay } from './testOverlay.ts';
 
 export type BaseTests = Map<string, string | null>;
 
@@ -372,15 +372,15 @@ const withComparison = (run: StrykerRun, directory: string) => {
     return { ...run, config };
   }
 
-  const script = join(directory, 'base.cjs');
   const entries = run.comparison.kind === 'base' ? [...run.comparison.tests] : [];
   const parent = resolve(run.root, config.tempDirName ?? '.stryker/tmp');
-  const source = overlayScript({ root: run.root, parent, folders, tests: entries });
 
-  writeFileSync(script, source);
-
-  const escaped = script.replaceAll(' ', '\\ ');
-  const buildCommand = `node ${escaped}`;
+  const buildCommand = prepareOverlay(directory, {
+    root: run.root,
+    parent,
+    folders,
+    tests: entries,
+  });
 
   return { ...run, config: { ...config, buildCommand } };
 };

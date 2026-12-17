@@ -226,7 +226,10 @@ describe('mutate in changed mode', () => {
     expect(calls.map(({ config }) => config['incremental'])).toEqual([false, false]);
     expect(calls.map(({ config }) => config['inPlace'])).toEqual([false, false]);
     expect(calls[0]?.config['buildCommand']).toBeUndefined();
-    expect(calls[1]?.config['buildCommand']).toMatch(/^node .+base\.cjs$/);
+
+    expect(calls[1]?.config['buildCommand']).toMatch(
+      /^node .+testOverlay\.(?:ts|js) .+base\.json$/,
+    );
   });
 
   it('keeps production lines scoped when a test changes too', async () => {
